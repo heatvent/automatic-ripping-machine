@@ -1169,6 +1169,29 @@ def warn_obfuscated_playlists(job):
     return similar
 
 
+def pick_deadline_path(job_id):
+    """File holding the time (epoch seconds) a title pick times out, for the Home countdown."""
+    return os.path.join(str(cfg.arm_config.get("LOGPATH") or "/home/arm/logs"),
+                        "progress", f"{int(job_id)}.pickdeadline")
+
+
+def set_pick_deadline(job, seconds):
+    try:
+        path = pick_deadline_path(job.job_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(str(int(time() + int(seconds))))
+    except (OSError, TypeError, ValueError) as error:
+        logging.debug(f"Could not save the pick deadline: {error}")
+
+
+def clear_pick_deadline(job):
+    try:
+        os.remove(pick_deadline_path(job.job_id))
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def wait_for_playlist_choice(job, similar_tracks):
     """Pause for a Home/job-detail pick; fall back to the suggested title."""
     from arm.models.track import Track
@@ -1198,6 +1221,16 @@ def wait_for_playlist_choice(job, similar_tracks):
         job.job_id,
         getattr(suggested, "track_number", None),
     )
+    set_pick_deadline(job, PLAYLIST_WAIT_SECONDS)
+    try:
+        return _playlist_wait_loop(job, suggested, similar_ids)
+    finally:
+        clear_pick_deadline(job)
+
+
+def _playlist_wait_loop(job, suggested, similar_ids):
+    from arm.models.track import Track
+
     elapsed = 0
     interval = 5
     while elapsed < PLAYLIST_WAIT_SECONDS:
@@ -1292,7 +1325,7 @@ def select_main_title(job):
         f"{f'{runtime} min' if runtime else 'unknown'}, candidates "
         + (", ".join(f"{item.track_number} ({format_hms(item.length)})" for item in candidates) or "none")
     )
-    if should_ask_main_title(candidates, ask_seconds):
+    if should_ask_main_title(candidates, ask_seconds, runtime):
         if track not in candidates:
             candidates = [track] + candidates
         return wait_for_main_title_choice(job, candidates, track, reason, runtime, ask_seconds)
@@ -1322,6 +1355,16 @@ def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait
         f"Main title: {len(candidates)} versions differ by more than 4 minutes; waiting up to "
         f"{wait_seconds}s for a pick (suggested title {suggested.track_number}: {reason})"
     )
+    set_pick_deadline(job, wait_seconds)
+    try:
+        return _version_wait_loop(job, suggested, reason, wait_seconds)
+    finally:
+        clear_pick_deadline(job)
+
+
+def _version_wait_loop(job, suggested, reason, wait_seconds):
+    from arm.models.track import Track
+
     elapsed = 0
     interval = 5
     while elapsed < wait_seconds:

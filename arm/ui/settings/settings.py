@@ -29,6 +29,7 @@ from arm.models.system_drives import SystemDrives
 from arm.models.system_info import SystemInfo
 from arm.models.ui_settings import UISettings
 import arm.config.config as cfg
+from arm.config.config_utils import display_date_format
 from arm.ui.settings import DriveUtils as drive_utils
 from arm.config.config_utils import (
     BOOLEAN_SETTING_KEYS,
@@ -127,7 +128,7 @@ def _system_page_context():
 
     server_timezone = os.environ.get("TZ", "Etc/UTC")
     current_time = datetime.now()
-    server_datetime = current_time.strftime(cfg.arm_config['DATE_FORMAT'])
+    server_datetime = current_time.strftime(display_date_format(cfg.arm_config))
     [arm_version_local, arm_version_remote] = ui_utils.git_check_version()
     local_git_hash = ui_utils.get_git_revision_hash()
 

@@ -466,14 +466,27 @@ def version_candidates(tracks, runtime_minutes=None, minlength=0, maxlength=None
     return sorted(out, key=number)
 
 
-def should_ask_main_title(candidates, ask_seconds):
-    """Ask the user when two or more candidates differ by more than 4 minutes."""
+def should_ask_main_title(candidates, ask_seconds, runtime_minutes=None):
+    """Ask the user when two or more candidates differ by more than 4 minutes.
+
+    No question when exactly one candidate matches the official runtime: that
+    title is the movie (the others are an extended cut, a picture-in-picture
+    "extraction mode" version and the like). Ask only when no title matches
+    or more than one does.
+    """
     if not ask_seconds or ask_seconds <= 0:
         return False
-    lengths = [track_length_seconds(track) for track in candidates or []]
+    candidates = list(candidates or [])
+    lengths = [track_length_seconds(track) for track in candidates]
     if len(lengths) < 2:
         return False
-    return max(lengths) - min(lengths) > VERSION_GAP_SECONDS
+    if max(lengths) - min(lengths) <= VERSION_GAP_SECONDS:
+        return False
+    if runtime_minutes:
+        matching = [track for track in candidates if matches_runtime(track, runtime_minutes)]
+        if len(matching) == 1:
+            return False
+    return True
 
 
 def format_filesize(value):

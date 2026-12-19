@@ -201,7 +201,7 @@ const STATUS_LABELS = {
     success: "Success",
     fail: "Failed",
     waiting_manual: "Waiting for Title",
-    waiting_playlist: "Pick Playlist",
+    waiting_playlist: "Pick Title",
     active: "Active",
     ripping: "Ripping",
     waiting: "Waiting",
@@ -276,6 +276,21 @@ function formatBytes(n) {
     return `${shown} ${units[i]}`;
 }
 
+function pickCountdownText(deadline, title) {
+    const left = Math.max(0, Math.round(deadline - Date.now() / 1000));
+    const minutes = Math.floor(left / 60);
+    const seconds = String(left % 60).padStart(2, "0");
+    const what = title ? `Title ${title}` : "the suggested title";
+    return left > 0 ? `Ripping ${what} in ${minutes}:${seconds} unless you pick another.`
+        : `Ripping ${what} now…`;
+}
+
+setInterval(function () {
+    document.querySelectorAll(".playlist-countdown").forEach(function (el) {
+        el.textContent = pickCountdownText(Number(el.dataset.deadline) || 0, el.dataset.title || "");
+    });
+}, 1000);
+
 function playlistPickerHtml(job, idsplit) {
     if (job.status !== "waiting_playlist") {
         return "";
@@ -300,8 +315,14 @@ function playlistPickerHtml(job, idsplit) {
         ? `This disc has more than one version of the movie (for example theatrical and extended).${runtimeNote} Pick a title, or ARM will rip the suggested one when the wait ends.`
         : "This disc repeats the movie playlist. Pick a title, or ARM will use the suggested one in five minutes.";
     const allLabel = versions ? "Rip all of these titles" : "Rip all similar titles";
+    const suggestedPick = picks.find(function (pick) { return pick.suggested; });
+    const deadline = Number(job.pick_deadline) || 0;
+    const countdown = deadline > 0
+        ? `<div class="playlist-countdown" data-deadline="${deadline}" data-title="${escapeHtml(suggestedPick ? suggestedPick.track_number : "")}">${escapeHtml(pickCountdownText(deadline, suggestedPick ? suggestedPick.track_number : ""))}</div>`
+        : "";
     return `<div class="playlist-picker" id="jobId${escapeHtml(job.job_id)}_playlist">
         <div class="playlist-picker-label">${escapeHtml(label)}</div>
+        ${countdown}
         <div class="btn-group-vertical job-actions playlist-picks">${rows}
             <button type="button" class="btn btn-sm btn-secondary playlist-pick" data-job="${jobId}" data-track="all">${allLabel}</button>
         </div>

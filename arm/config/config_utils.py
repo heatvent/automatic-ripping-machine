@@ -158,6 +158,10 @@ ENUM_SETTING_CHOICES = {
         ("longest", "Longest (extended cut)"),
         ("chapters", "Most chapters (old rule)"),
     ),
+    "CLOCK_FORMAT": (
+        ("12h", "12-hour (3:45 PM)"),
+        ("24h", "24-hour (15:45)"),
+    ),
     "MKV_SUBTITLES": (
         ("one_plus_forced", "One + forced"),
         ("one", "One (no forced)"),
@@ -166,6 +170,24 @@ ENUM_SETTING_CHOICES = {
         ("none", "None"),
     ),
 }
+
+
+def display_date_format(config):
+    """DATE_FORMAT adjusted to the CLOCK_FORMAT setting (12h or 24h).
+
+    Only the hour part changes: %H <-> %I, and %p (AM/PM) is added or removed.
+    """
+    config = config or {}
+    pattern = str(config.get("DATE_FORMAT") or "%m-%d-%Y %H:%M:%S")
+    clock = str(config.get("CLOCK_FORMAT") or "").strip().lower()
+    if clock == "12h":
+        pattern = pattern.replace("%H", "%I")
+        if "%I" in pattern and "%p" not in pattern:
+            pattern = pattern.rstrip() + " %p"
+    elif clock == "24h":
+        pattern = pattern.replace("%I", "%H")
+        pattern = re.sub(r"\s*%p", "", pattern)
+    return pattern
 
 
 def yaml_is_true(value):

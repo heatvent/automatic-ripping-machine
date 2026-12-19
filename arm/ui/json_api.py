@@ -23,6 +23,7 @@ from arm.config.makemkv_select import (
     matches_runtime,
 )
 import arm.config.config as cfg
+from arm.config.config_utils import display_date_format
 from arm.models.config import Config
 from arm.models.job import Job, JobState, JOB_STATUS_FINISHED
 from arm.models.track import Track
@@ -49,6 +50,17 @@ def _suggested_track(candidates):
         if track.main_feature:
             return track
     return choose_main_feature_track(candidates)
+
+
+def read_pick_deadline(job_id):
+    """Epoch seconds when the title pick times out (0 if unknown)."""
+    path = os.path.join(str(cfg.arm_config.get("LOGPATH") or "/home/arm/logs"),
+                        "progress", f"{int(job_id)}.pickdeadline")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return int(handle.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
 
 
 def playlist_pick_reason(job):
@@ -179,6 +191,7 @@ def get_x_jobs(job_status):
         if j.status == JobState.PLAYLIST_WAIT.value:
             job_results[i]["playlist_picks"] = playlist_picks_for_job(j)
             job_results[i]["playlist_reason"] = playlist_pick_reason(j)
+            job_results[i]["pick_deadline"] = read_pick_deadline(j.job_id)
         i += 1
     if jobs:
         app.logger.debug("jobs  - we have " + str(len(job_results)) + " jobs")
@@ -199,7 +212,7 @@ def format_job_start(start_time):
     """Format a job start timestamp with Settings → General → Date Format."""
     if not start_time:
         return ""
-    pattern = cfg.arm_config.get("DATE_FORMAT") or "%m-%d-%Y %H:%M:%S"
+    pattern = display_date_format(cfg.arm_config)
     try:
         return start_time.strftime(pattern)
     except (TypeError, ValueError):

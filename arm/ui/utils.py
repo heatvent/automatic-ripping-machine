@@ -20,6 +20,7 @@ from flask.logging import default_handler  # noqa: F401
 from flask_login import current_user
 
 import arm.config.config as cfg
+from arm.config.config_utils import display_date_format
 from arm.config.config_utils import (
     is_secret_setting_key,
     setting_value_as_text,
@@ -322,8 +323,8 @@ def get_info(directory):
             file_size = os.path.getsize(os.path.join(directory, i))
             file_size = round((file_size / 1024), 1)
             file_size = f"{file_size:,.1f}"
-            create_time = strftime(cfg.arm_config['DATE_FORMAT'], localtime(file_stats.st_ctime))
-            access_time = strftime(cfg.arm_config['DATE_FORMAT'], localtime(file_stats.st_atime))
+            create_time = strftime(display_date_format(cfg.arm_config), localtime(file_stats.st_ctime))
+            access_time = strftime(display_date_format(cfg.arm_config), localtime(file_stats.st_atime))
             # [file,most_recent_access,created, file_size]
             file_list.append([i, access_time, create_time, file_size])
     return file_list

@@ -17,6 +17,7 @@ from arm.title_format import clean_for_filename
 from arm.ui import app, db, constants, json_api, security
 from arm.models.job import Job, JobState
 import arm.config.config as cfg
+from arm.config.config_utils import display_date_format
 from arm.ui.forms import TitleSearchForm, ChangeParamsForm, TrackFormDynamic
 from arm.ui.workflow import movie_pipeline, music_pipeline
 
@@ -182,7 +183,7 @@ def view_jobs():
         'jobs.html',
         jobs=job_items,
         pages=jobs,
-        date_format=cfg.arm_config['DATE_FORMAT'],
+        date_format=display_date_format(cfg.arm_config),
         other_logs=_other_log_files(jobs),
     )
 
@@ -263,7 +264,7 @@ def jobdetail():
                            format_track_length=format_track_length,
                            manual_edit=manual_edit,
                            form=track_form,
-                           date_format=cfg.arm_config['DATE_FORMAT'])
+                           date_format=display_date_format(cfg.arm_config))
 
 
 @route_jobs.route('/jobdetailload', methods=['POST'])

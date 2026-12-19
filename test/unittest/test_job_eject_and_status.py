@@ -64,7 +64,7 @@ class TestStatusLabel(unittest.TestCase):
         self.assertEqual(status_label("info"), "Reading Disc")
         self.assertEqual(status_label("transcoding"), "Transcoding")
         self.assertEqual(status_label("waiting_transcode"), "Waiting to Transcode")
-        self.assertEqual(status_label("waiting_playlist"), "Pick Playlist")
+        self.assertEqual(status_label("waiting_playlist"), "Pick Title")
 
     def test_sysinfo_yes_no(self):
         self.assertEqual(status_label("yes"), "Yes")

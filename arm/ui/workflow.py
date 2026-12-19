@@ -9,7 +9,7 @@ _STATUS_FALLBACK = {
     "success": "Success",
     "fail": "Failed",
     "waiting_manual": "Waiting for Title",
-    "waiting_playlist": "Pick Playlist",
+    "waiting_playlist": "Pick Title",
     "active": "Active",
     "ripping": "Ripping",
     "waiting": "Waiting",

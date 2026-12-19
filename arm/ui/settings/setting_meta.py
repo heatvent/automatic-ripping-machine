@@ -24,6 +24,7 @@ SETTING_LABELS = {
     "MANUAL_WAIT": "Wait for Manual Title",
     "MANUAL_WAIT_TIME": "Manual Wait Time (s)",
     "DATE_FORMAT": "Date Format",
+    "CLOCK_FORMAT": "Clock",
     "ALLOW_DUPLICATES": "Allow Duplicate Rips",
     "MAX_CONCURRENT_TRANSCODES": "Max Concurrent Transcodes",
     "MAX_CONCURRENT_MAKEMKVINFO": "Max Concurrent Rips",
@@ -107,7 +108,7 @@ SETTING_LABELS = {
 
 GENERAL_SETTING_GROUPS = (
     ("identity", "Identity", (
-        "ARM_NAME", "DISABLE_LOGIN", "DATE_FORMAT", "ARM_CHILDREN",
+        "ARM_NAME", "DISABLE_LOGIN", "DATE_FORMAT", "CLOCK_FORMAT", "ARM_CHILDREN",
     )),
     ("logging", "Logging", (
         "LOGLEVEL", "LOGLIFE",

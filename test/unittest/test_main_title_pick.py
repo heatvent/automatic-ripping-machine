@@ -114,7 +114,18 @@ class TestAskDecision(unittest.TestCase):
     def test_inception_asks(self):
         candidates = version_candidates(_inception(), 148, 600, 99999)
         self.assertEqual([t.track_number for t in candidates], ["0", "1"])
+        # Unknown runtime: two versions 42 minutes apart -> ask
         self.assertTrue(should_ask_main_title(candidates, 600))
+        # Title 1 alone matches the official 148 min -> rip it, no question
+        self.assertFalse(should_ask_main_title(candidates, 600, 148))
+
+    def test_ask_when_no_title_or_two_titles_match(self):
+        tracks = [_track(0, 160 * 60), _track(1, 185 * 60)]
+        candidates = version_candidates(tracks, 120, 600, 99999)
+        self.assertTrue(should_ask_main_title(candidates, 600, 120))
+        tracks = [_track(0, 148 * 60), _track(1, 149 * 60), _track(2, 190 * 60)]
+        candidates = version_candidates(tracks, 148, 600, 99999)
+        self.assertTrue(should_ask_main_title(candidates, 600, 148))
 
     def test_never_ask_when_zero(self):
         candidates = version_candidates(_inception(), 148, 600, 99999)
@@ -225,13 +236,20 @@ class TestSelectMainTitle(unittest.TestCase):
         mock_wait.assert_not_called()
 
     @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 600})
-    def test_asks_with_suggested_runtime_match(self):
+    def test_runtime_match_rips_without_asking(self):
         job = self._job(_inception())
+        with patch.object(makemkv, "wait_for_main_title_choice", return_value=["x"]) as mock_wait:
+            selected = makemkv.select_main_title(job)
+        self.assertEqual([t.track_number for t in selected], ["1"])
+        mock_wait.assert_not_called()
+
+    @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 600})
+    def test_asks_when_no_title_matches_runtime(self):
+        job = self._job(_inception(), runtime=120)
         with patch.object(makemkv, "wait_for_main_title_choice", return_value=["x"]) as mock_wait:
             self.assertEqual(makemkv.select_main_title(job), ["x"])
         args = mock_wait.call_args.args
         self.assertEqual([t.track_number for t in args[1]], ["0", "1"])
-        self.assertEqual(args[2].track_number, "1")
         self.assertEqual(args[5], 600)
 
     @patch.dict("arm.config.config.arm_config", {"UI_BASE_URL": "http://arm:8080"})
