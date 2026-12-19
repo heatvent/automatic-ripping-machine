@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 import time
 import unittest
@@ -23,9 +24,13 @@ from arm.models.system_drives import SystemDrives, tray_command_lists  # noqa: E
 from arm.ripper.utils import (  # noqa: E402
     _is_abcde_workdir,
     abcde_rip_command,
+    album_dtitle,
+    build_abcde_cddb,
     clean_for_filename,
     clear_abcde_work_dirs,
     format_job_errors,
+    music_artist_album,
+    prepare_abcde_names,
     promote_album_cover,
     should_wait_for_manual,
     stop_stray_abcde,
@@ -340,6 +345,69 @@ class TestAbcdeRipCommand(unittest.TestCase):
         cmd = abcde_rip_command("/dev/sr0", "album.log", "/home/arm/logs")
         self.assertIn("abcde -N -d \"/dev/sr0\"", cmd)
         self.assertIn("/home/arm/logs/album.log", cmd)
+
+
+class TestAbcdeAlbumNames(unittest.TestCase):
+    def test_dtitle_keeps_artist_and_album(self):
+        display, auto = album_dtitle("Billy Joel", "Piano Man")
+        self.assertEqual(display, "Billy Joel Piano Man")
+        self.assertEqual(auto, "Billy Joel / Piano Man")
+
+    def test_uses_title_auto_for_abcde(self):
+        job = SimpleNamespace(
+            title="Billy Joel Piano Man",
+            title_auto="Billy Joel / Piano Man",
+            crc_id=None,
+        )
+        self.assertEqual(music_artist_album(job), ("Billy Joel", "Piano Man"))
+
+    def test_cddb_uses_job_tracks(self):
+        job = SimpleNamespace(
+            title="Billy Joel Piano Man",
+            title_auto="Billy Joel / Piano Man",
+            year="1985",
+            no_of_titles=2,
+            crc_id=None,
+            tracks=[
+                SimpleNamespace(track_number="1", filename="Piano Man"),
+                SimpleNamespace(track_number="2", filename="You're My Home"),
+            ],
+        )
+        text = build_abcde_cddb(job, "a00a3c0a", 2)
+        self.assertIn("DTITLE=Billy Joel / Piano Man", text)
+        self.assertIn("DYEAR=1985", text)
+        self.assertIn("TTITLE0=Piano Man", text)
+        self.assertIn("TTITLE1=You're My Home", text)
+
+    @patch("discid.read")
+    def test_prepare_writes_local_cddb_for_abcde(self, mock_read):
+        import tempfile
+        mock_read.return_value = SimpleNamespace(freedb_id="a00a3c0a", last_track_num=1)
+        job = SimpleNamespace(
+            devpath="/dev/sr0",
+            hasnicetitle=True,
+            title="Billy Joel Piano Man",
+            title_auto="Billy Joel / Piano Man",
+            year="1985",
+            no_of_titles=1,
+            crc_id=None,
+            tracks=[SimpleNamespace(track_number="1", filename="Piano Man")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            abcfile = os.path.join(tmp, "abcde.conf")
+            with open(abcfile, "w", encoding="utf-8") as handle:
+                handle.write('OUTPUTDIR="/home/arm/music/"\n')
+            conf_path, work = prepare_abcde_names(job, abcfile)
+            try:
+                self.assertTrue(os.path.isfile(os.path.join(work, "a00a3c0a")))
+                with open(os.path.join(work, "a00a3c0a"), encoding="utf-8") as handle:
+                    self.assertIn("DTITLE=Billy Joel / Piano Man", handle.read())
+                with open(conf_path, encoding="utf-8") as handle:
+                    conf = handle.read()
+                self.assertIn("CDDBUSELOCAL=y", conf)
+                self.assertIn(work, conf)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
 
 
 class TestAbcdeWorkDirs(unittest.TestCase):

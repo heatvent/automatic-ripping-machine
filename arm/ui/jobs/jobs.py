@@ -421,6 +421,14 @@ def updatetitle():
         job.video_type = job.video_type_manual = "Music"
         job.crc_id = new_id
         job.imdb_id = job.imdb_id_manual = None
+        details = music_brainz.release_details_for_ui(
+            new_id, getattr(job, "arm_version", None) or "unknown"
+        ) or {}
+        if details.get("artist") and details.get("album"):
+            job.title_auto = (
+                f"{clean_for_filename(details['artist'])} / "
+                f"{clean_for_filename(details['album'])}"
+            )
     else:
         job.video_type = job.video_type_manual = new_type
         job.imdb_id = job.imdb_id_manual = new_id

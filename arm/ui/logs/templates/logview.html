@@ -4,14 +4,15 @@
 <div class="container content">
     <p class="mb-2"><a href="jobs">&larr; Back to History</a></p>
     <h1 class="page-heading">Log: {{ file }}</h1>
-    <p class="log-actions mb-3">
+    <p class="log-actions mb-2">
         <a href="logs?logfile={{ file }}&mode=full"{% if mode == 'full' %} class="is-current"{% endif %}>full</a>
         <a href="logs?logfile={{ file }}&mode=armcat"{% if mode == 'armcat' %} class="is-current"{% endif %}>arm</a>
         <a href="logs?logfile={{ file }}&mode=tail"{% if mode == 'tail' %} class="is-current"{% endif %}>live</a>
         <a href="logreader?logfile={{ file }}&mode=download">download</a>
     </p>
+    <p id="log-status" class="small text-muted mb-2" role="status"></p>
     <div id="log">
-        <pre id="{{ file }}"></pre>
+        <pre id="log-output"></pre>
     </div>
 </div>
 {% endblock %}
@@ -20,22 +21,94 @@
 {{ super() }}
 <script>
         activeTab("jobs");
-    const output = document.getElementById('{{ file }}');
+    (function () {
+        const logfile = {{ file|tojson }};
+        const mode = {{ mode|tojson }};
+        const output = document.getElementById("log-output");
+        const statusEl = document.getElementById("log-status");
+        const live = (mode === "tail" || mode === "armcat");
+        const readerMode = (mode === "tail") ? "tail" : mode;
+        const url = "/logreader?logfile=" + encodeURIComponent(logfile)
+            + "&mode=" + encodeURIComponent(readerMode);
+        const pollMs = live ? 1000 : 2000;
+        let inFlight = false;
+        let stickToBottom = true;
+        let sawContent = false;
+        let stopped = false;
 
-    const xhr = new XMLHttpRequest();
-    {% if mode == 'tail' or mode == 'full' %}
-        xhr.open('GET', '/logreader?logfile={{ file }}&mode=full&json=1');
-    {% else %}
-        xhr.open('GET', '/logreader?logfile={{ file }}&mode={{ mode }}&json=1');
-    {% endif %}
-    xhr.send();
+        window.addEventListener("pagehide", function () {
+            stopped = true;
+        });
 
-    setInterval(function() {
-        output.textContent = xhr.responseText;
-        {% if mode == 'tail' %}
-            window.scrollTo(0, document.querySelector("#content").scrollHeight);
-        {% endif %}
-    }, 1000);
+        output.addEventListener("scroll", function () {
+            const remaining = output.scrollHeight - output.scrollTop - output.clientHeight;
+            stickToBottom = remaining < 48;
+        });
 
+        function setWaiting() {
+            output.classList.add("is-waiting");
+            output.textContent = "Waiting for log output…";
+            statusEl.textContent = "The ripper has not written this file yet, or it is still buffering.";
+        }
+
+        function applyText(text) {
+            if (!text) {
+                if (!sawContent) {
+                    setWaiting();
+                }
+                return;
+            }
+            sawContent = true;
+            output.classList.remove("is-waiting");
+            statusEl.textContent = "";
+            if (output.textContent !== text) {
+                output.textContent = text;
+                if (mode === "tail" && stickToBottom) {
+                    output.scrollTop = output.scrollHeight;
+                }
+            }
+        }
+
+        function refreshLog() {
+            if (inFlight) {
+                return;
+            }
+            inFlight = true;
+            fetch(url, { cache: "no-store", credentials: "same-origin" })
+                .then(function (response) {
+                    const type = (response.headers.get("content-type") || "").toLowerCase();
+                    if (!response.ok || type.indexOf("text/plain") === -1) {
+                        statusEl.textContent = "Could not load log"
+                            + (response.ok ? "" : " (" + response.status + ")");
+                        if (!sawContent) {
+                            setWaiting();
+                        }
+                        return null;
+                    }
+                    return response.text();
+                })
+                .then(function (text) {
+                    if (text === null) {
+                        return;
+                    }
+                    applyText(text);
+                })
+                .catch(function () {
+                    statusEl.textContent = "Could not load log";
+                    if (!sawContent) {
+                        setWaiting();
+                    }
+                })
+                .then(function () {
+                    inFlight = false;
+                    if (!stopped && (live || !sawContent)) {
+                        window.setTimeout(refreshLog, pollMs);
+                    }
+                });
+        }
+
+        setWaiting();
+        refreshLog();
+    }());
 </script>
 {% endblock %}

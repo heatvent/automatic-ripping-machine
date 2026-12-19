@@ -21,7 +21,7 @@ def logs():
     """
     This is the main page for viewing a logfile
 
-    this holds the XHR request that sends to other routes for the data
+    The page polls /logreader for a finite snapshot of the file.
     """
     mode = request.args['mode']
     logfile = request.args['logfile']
@@ -43,8 +43,8 @@ def logreader():
     """
     The default logreader output function
 
-    This will display or allow downloading the requested logfile
-    This is where the XHR requests are sent when viewing /logs?=logfile
+    This will display or allow downloading the requested logfile.
+    View modes return a finite snapshot so the page can poll without holding a thread.
     """
     log_path = cfg.arm_config['LOGPATH']
     mode = request.args.get('mode')
@@ -53,18 +53,19 @@ def logreader():
     # We should use the job id and not get the raw logfile from the user
     # Maybe search database and see if we can match the logname with a previous rip ?
     full_path = os.path.join(log_path, request.args.get('logfile'))
-    ui_utils.validate_logfile(request.args.get('logfile'), mode, Path(full_path))
+    ui_utils.validate_logfile(
+        request.args.get('logfile'),
+        mode,
+        Path(full_path),
+        require_exists=(mode == "download"),
+    )
 
-    # Only ARM logs
-    if mode == "armcat":
-        generate = ui_utils.generate_arm_cat(full_path)
-    # Give everything / Tail
-    elif mode == "full":
-        generate = ui_utils.generate_full_log(full_path)
-    elif mode == "download":
+    if mode == "download":
         return send_file(full_path, as_attachment=True)
-    else:
-        # No mode - error out
+    if mode not in ("armcat", "full", "tail"):
         raise ValidationError
 
-    return app.response_class(generate, mimetype='text/plain')
+    text = ui_utils.read_log_for_view(full_path, mode)
+    response = app.response_class(text, mimetype='text/plain')
+    response.headers["Cache-Control"] = "no-store"
+    return response

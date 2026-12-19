@@ -27,20 +27,20 @@ from arm.ui.database.database import update_database  # noqa: E402
 
 class TestSecretMasking(unittest.TestCase):
     def test_mask_last_hides_tail(self):
-        self.assertEqual(mask_last("74386ccb"), "7438****")
+        self.assertEqual(mask_last("1a2b3c4d"), "1a2b****")
 
     def test_mask_short_value(self):
         self.assertEqual(mask_last("ab"), "**")
 
     def test_restore_keeps_original_when_masked(self):
-        current = "74386ccb"
+        current = "1a2b3c4d"
         self.assertEqual(restore_masked_value(mask_last(current), current), current)
 
     def test_restore_accepts_new_value(self):
-        self.assertEqual(restore_masked_value("new-key", "74386ccb"), "new-key")
+        self.assertEqual(restore_masked_value("new-key", "1a2b3c4d"), "new-key")
 
     def test_restore_allows_clearing(self):
-        self.assertEqual(restore_masked_value("", "74386ccb"), "")
+        self.assertEqual(restore_masked_value("", "1a2b3c4d"), "")
 
     def test_omdb_key_is_secret(self):
         self.assertTrue(is_secret_setting_key("OMDB_API_KEY"))

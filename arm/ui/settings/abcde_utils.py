@@ -9,10 +9,10 @@ ABCDE_FIELDS = (
         "group": "jobs",
         "group_title": "CD Jobs",
         "help": (
-            "How ARM and abcde identify the disc.\n"
-            "MusicBrainz (default): ARM names the job and abcde names the files from musicbrainz.org.\n"
-            "CDDB: abcde uses CDDB for file names; ARM still names the job from MusicBrainz.\n"
-            "CD-Text: abcde uses names stored on the disc; ARM still names the job from MusicBrainz."
+            "Fallback lookup abcde uses only when ARM did not already identify the disc.\n"
+            "When MusicBrainz has named the job, ARM passes artist, album, and tracks to abcde "
+            "so file names match the Home card even if musicbrainz.org is busy.\n"
+            "MusicBrainz (default), CDDB, or CD-Text."
         ),
         "kind": "enum",
         "choices": (

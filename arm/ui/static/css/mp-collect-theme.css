@@ -948,6 +948,22 @@ html[data-theme="dark"] #log code {
   word-break: break-word;
 }
 
+#log {
+  min-height: 16rem;
+}
+
+#log pre {
+  min-height: 16rem;
+  max-height: calc(100vh - 14rem);
+  overflow: auto;
+  margin-bottom: 0;
+}
+
+#log pre.is-waiting {
+  color: var(--muted, #8a8a8a);
+  font-style: italic;
+}
+
 html[data-theme="dark"] .pagination .page-link {
   background-color: var(--card);
   border-color: var(--line);

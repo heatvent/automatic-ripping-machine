@@ -6,7 +6,7 @@
             <a href="#abcde-{{ group.id }}">{{ group.title }}</a>
             {% endfor %}
         </nav>
-        <p class="text-muted">Album Lookup is the MusicBrainz setting for CD rips. ARM always names the job from MusicBrainz so it is not left untitled. CD Ripper Config File updates <code>arm.yaml</code>; the rest update <code>abcde.conf</code>.</p>
+        <p class="text-muted">ARM names the job from MusicBrainz and passes that artist and album to abcde for the files. Album Lookup is only the fallback if identification failed. CD Ripper Config File updates <code>arm.yaml</code>; the rest update <code>abcde.conf</code>.</p>
         <form id="abcdeSettings" name="abcdeSettings" method="post" action="" novalidate>
             {{ form.hidden_tag() }}
             {% for group in abcde_groups %}

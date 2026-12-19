@@ -349,41 +349,47 @@ def generate_comments():
     return comments
 
 
-def generate_full_log(full_path):
-    """
-    Gets/tails all lines from log file
-    :param full_path: full path to job logfile
-    :return: None
+LOG_VIEW_TAIL_BYTES = 512 * 1024
+
+
+def read_log_for_view(full_path, mode="full", tail_bytes=LOG_VIEW_TAIL_BYTES):
+    """Return logfile text for the viewer as a finite string.
+
+    The old /logreader stream never ended, so Waitress held a thread and the
+    page's XHR often stayed blank until (or unless) the connection finished.
     """
     try:
-        with open(full_path) as read_log_file:
-            while True:
-                yield read_log_file.read()
-                sleep(1)
-    except IOError:
-        try:
-            with open(full_path, encoding="utf8", errors='ignore') as read_log_file:
-                while True:
-                    yield read_log_file.read()
-                    sleep(1)
-        except FileNotFoundError as error:
-            raise FileNotFoundError("Not found with utf8 encoding") from error
+        with open(full_path, encoding="utf8", errors="ignore") as read_log_file:
+            if mode == "tail":
+                read_log_file.seek(0, os.SEEK_END)
+                size = read_log_file.tell()
+                start = max(0, size - int(tail_bytes))
+                read_log_file.seek(start)
+                text = read_log_file.read()
+                if start > 0:
+                    newline = text.find("\n")
+                    if newline != -1:
+                        text = text[newline + 1:]
+            else:
+                text = read_log_file.read()
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return ""
+
+    if mode == "armcat":
+        return "".join(line for line in text.splitlines(True) if "ARM:" in line)
+    return text
+
+
+def generate_full_log(full_path):
+    """One-shot iterator of the full logfile (compat for older callers)."""
+    yield read_log_for_view(full_path, "full")
 
 
 def generate_arm_cat(full_path):
-    """
-    Read from log file and only output ARM: logs
-    :param full_path: full path to job logfile
-    :return: None
-    """
-    read_log_file = open(full_path)
-    while True:
-        new = read_log_file.readline()
-        if new:
-            if "ARM:" in new:
-                yield new
-            else:
-                sleep(1)
+    """One-shot iterator of ARM: lines (compat for older callers)."""
+    yield read_log_for_view(full_path, "armcat")
 
 
 def setup_database():
@@ -735,12 +741,13 @@ def get_processor_name():
     return cpu_info
 
 
-def validate_logfile(logfile, mode, my_file):
+def validate_logfile(logfile, mode, my_file, require_exists=True):
     """
     check if logfile we got from the user is valid
     :param logfile: logfile name
     :param mode: This is used by the json.api
     :param my_file: full base path using Path()
+    :param require_exists: when False, missing files are allowed (live view)
     :return: None
     :raise ValidationError: if logfile has "/" or "../" in it or "mode" is None
     :raise FileNotFoundError: if logfile cant be found in arm log folder
@@ -748,7 +755,7 @@ def validate_logfile(logfile, mode, my_file):
     app.logger.debug(f"Logfile: {logfile}")
     if logfile is None or "../" in logfile or mode is None or logfile.find("/") != -1:
         raise ValidationError("logfile doesnt pass sanity checks")
-    if not my_file.is_file():
+    if require_exists and not my_file.is_file():
         # logfile doesnt exist throw out error template
         raise FileNotFoundError("File not found")
 

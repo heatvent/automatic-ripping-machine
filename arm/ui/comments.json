@@ -31,7 +31,7 @@
   "MAX_CONCURRENT_MAKEMKVINFO": "# How many discs ARM may identify at once (makemkvcon info).\n# This is the Max Concurrent Rips limit.\n# 0 means no limit.\n# Set to 1 if info calls crash backup or MKV rips. When this is not 0, ARM also waits Manual Wait Time seconds after each info call.",
   "DATA_RIP_PARAMETERS": "# Extra arguments passed to dd when copying data discs.\n# Example: conv=noerror,sync to ignore read errors, or status=progress to log progress.\n# Leave empty for defaults.",
   "METADATA_PROVIDER": "# Online source for movie and show names after local disc identify.\n# Options: OMDb or TMDb.\n# OMDb covers movies and TV (needs OMDb API Key).\n# TMDb covers movies (needs TMDb API Key).\n# You must set the matching API key.",
-  "GET_AUDIO_TITLE": "# How ARM names audio CD jobs in the UI.\n# The Settings page always writes MusicBrainz.\n# MusicBrainz queries musicbrainz.org for artist and album.\n# abcde file names use Album Lookup in abcde.conf (MusicBrainz, CDDB, or CD-Text).",
+  "GET_AUDIO_TITLE": "# How ARM names audio CD jobs in the UI and on disk.\n# The Settings page always writes MusicBrainz.\n# MusicBrainz queries musicbrainz.org for artist and album.\n# ARM then passes those names to abcde so a busy musicbrainz.org lookup cannot rename the files Unknown Artist.",
   "RIP_POSTER": "# Copy a DVD jacket poster from the JACKET_P folder when one is present.\n# Options: Yes or No.\n# Requires FFmpeg.",
   "AUTO_EJECT": "# Eject the disc when ripping (or the job) finishes.\n# Options: Yes or No.\n# No leaves the disc in the drive.",
   "UNIDENTIFIED_EJECT": "# Present in some arm.yaml files but not read by current ARM code.\n# Disc eject is controlled by Eject When Finished.",

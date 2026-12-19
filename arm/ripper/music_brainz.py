@@ -220,7 +220,7 @@ def apply_album_release(job, release, medium, disc_info) -> str:
     artist = _artist_name(release) or "Unknown Artist"
     disc = disc_info.get("disc") or {}
     no_of_titles = disc.get("offset-count") or _medium_track_count(medium) or job.no_of_titles
-    artist_title = u.clean_for_filename(f"{artist} {title}")
+    artist_title, title_auto = u.album_dtitle(artist, title)
     poster = resolve_cover_url(release.get("id"), release)
     args = {
         "job_id": str(job.job_id),
@@ -229,7 +229,7 @@ def apply_album_release(job, release, medium, disc_info) -> str:
         "year": str(new_year),
         "year_auto": str(new_year),
         "title": artist_title,
-        "title_auto": artist_title,
+        "title_auto": title_auto,
         "video_type": "Music",
         "no_of_titles": no_of_titles,
         "poster_url": poster,
@@ -267,7 +267,7 @@ def check_musicbrainz_data(job, disc_info: dict) -> str:
         title = str(disc_info["cdstub"].get("title") or "")
         artist = disc_info["cdstub"].get("artist") or ""
         no_of_titles = disc_info["cdstub"].get("track-count")
-        artist_title = u.clean_for_filename(f"{artist} {title}")
+        artist_title, title_auto = u.album_dtitle(artist, title)
         args = {
             "job_id": str(job.job_id),
             "crc_id": disc_info["cdstub"].get("id"),
@@ -275,7 +275,7 @@ def check_musicbrainz_data(job, disc_info: dict) -> str:
             "year": "",
             "year_auto": "",
             "title": artist_title,
-            "title_auto": artist_title,
+            "title_auto": title_auto,
             "video_type": "Music",
             "no_of_titles": no_of_titles,
         }

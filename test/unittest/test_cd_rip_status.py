@@ -140,6 +140,7 @@ class TestMusicBrainzHelpers(unittest.TestCase):
         args = mock_update.call_args[0][0]
         self.assertTrue(args["hasnicetitle"])
         self.assertEqual(args["year"], "1973")
+        self.assertEqual(args["title_auto"], "Billy Joel / Piano Man")
 
     def test_placeholder_title_does_not_search(self):
         self.assertEqual(search_releases_for_ui("not identified")["Search"], [])

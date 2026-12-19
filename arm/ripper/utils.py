@@ -4,6 +4,7 @@ import os
 import logging
 import subprocess
 import shutil
+import tempfile
 import time
 import random
 from logging import Logger
@@ -28,6 +29,7 @@ from arm.ripper import apprise_bulk
 from arm.title_format import clean_for_filename
 
 NOTIFY_TITLE = "ARM notification"
+DTITLE_SEP = " / "
 
 
 class RipperException(Exception):
@@ -587,12 +589,131 @@ def promote_album_cover(output_dir, max_age_seconds=7200):
     return copied
 
 
+def album_dtitle(artist, album):
+    """Display title and parseable ``Artist / Album`` string for abcde."""
+    artist_clean = clean_for_filename(artist) or "Unknown Artist"
+    album_clean = clean_for_filename(album) or "Unknown Album"
+    display = clean_for_filename(f"{artist} {album}".strip()) or album_clean
+    return display, f"{artist_clean}{DTITLE_SEP}{album_clean}"
+
+
+def split_dtitle(value):
+    """Split an ``Artist / Album`` string. Empty artist if the separator is missing."""
+    text = str(value or "").strip()
+    if DTITLE_SEP not in text:
+        return "", text
+    artist, album = text.split(DTITLE_SEP, 1)
+    return artist.strip(), album.strip()
+
+
+def music_artist_album(job):
+    """Artist and album abcde should write, matching the Home card when we have them."""
+    for raw in (getattr(job, "title_auto", None), getattr(job, "title", None)):
+        artist, album = split_dtitle(raw)
+        if artist and album:
+            return artist, album
+    mbid = getattr(job, "crc_id", None)
+    if mbid:
+        try:
+            from arm.ripper.music_brainz import is_release_mbid, release_details_for_ui
+            if is_release_mbid(mbid):
+                details = release_details_for_ui(
+                    mbid, getattr(job, "arm_version", None) or "unknown"
+                ) or {}
+                artist = clean_for_filename(details.get("artist") or "")
+                album = clean_for_filename(details.get("album") or "")
+                if artist and album:
+                    return artist, album
+        except Exception as error:  # noqa: BLE001
+            logging.debug("Could not split album names from MusicBrainz release: %s", error)
+    title = str(getattr(job, "title", None) or "").strip() or "Unknown Album"
+    return "Unknown Artist", title
+
+
+def _job_audio_tracks(job):
+    tracks = getattr(job, "tracks", None)
+    if tracks is None:
+        return []
+    if callable(getattr(tracks, "all", None)):
+        tracks = tracks.all()
+    try:
+        items = list(tracks)
+    except TypeError:
+        return []
+
+    def _num(track):
+        try:
+            return int(str(getattr(track, "track_number", "") or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    return sorted(items, key=_num)
+
+
+def _cddb_text(value):
+    return str(value or "").replace("\r", " ").replace("\n", " ")
+
+
+def build_abcde_cddb(job, freedb_id, track_count=None):
+    """xmcd file abcde can use instead of a second MusicBrainz query."""
+    artist, album = music_artist_album(job)
+    tracks = _job_audio_tracks(job)
+    try:
+        count = int(track_count or job.no_of_titles or len(tracks) or 1)
+    except (TypeError, ValueError):
+        count = max(len(tracks), 1)
+    lines = [
+        "# xmcd",
+        "#",
+        f"DISCID={freedb_id}",
+        f"DTITLE={_cddb_text(artist)} / {_cddb_text(album)}",
+        f"DYEAR={_cddb_text(getattr(job, 'year', None) or '')}",
+        "DGENRE=",
+    ]
+    for index in range(count):
+        title = f"Track {index + 1}"
+        if index < len(tracks):
+            track = tracks[index]
+            title = getattr(track, "filename", None) or getattr(track, "orig_filename", None) or title
+        lines.append(f"TTITLE{index}={_cddb_text(title)}")
+    lines.extend(["EXTD=", "PLAYORDER="])
+    return "\n".join(lines) + "\n"
+
+
+def prepare_abcde_names(job, abcfile):
+    """Point abcde at ARM's album names so a busy MusicBrainz lookup cannot rename the rip."""
+    if not job or not (getattr(job, "hasnicetitle", False) or getattr(job, "title", None)):
+        return abcfile, None
+    try:
+        from discid import read as read_disc
+        disc = read_disc(job.devpath)
+        freedb_id = getattr(disc, "freedb_id", None)
+        track_count = getattr(disc, "last_track_num", None)
+    except Exception as error:  # noqa: BLE001
+        logging.warning("Could not read disc id for abcde file names: %s", error)
+        return abcfile, None
+    if not freedb_id:
+        return abcfile, None
+    work = tempfile.mkdtemp(prefix="arm-abcde-cddb-")
+    with open(os.path.join(work, str(freedb_id)), "w", encoding="utf-8") as handle:
+        handle.write(build_abcde_cddb(job, freedb_id, track_count))
+    conf_path = os.path.join(work, "abcde.conf")
+    with open(conf_path, "w", encoding="utf-8") as handle:
+        if abcfile and os.path.isfile(abcfile):
+            handle.write(f'. "{abcfile}"\n')
+        handle.write("CDDBUSELOCAL=y\nCDDBLOCALRECURSIVE=y\n")
+        handle.write(f'CDDBLOCALDIR="{work}"\n')
+    artist, album = music_artist_album(job)
+    logging.info("abcde will use ARM album names: %s / %s", artist, album)
+    return conf_path, work
+
+
 def abcde_rip_command(devpath, logfile, logpath, abcfile=None):
     """Build the unattended abcde command. ``-N`` never waits for a prompt."""
     log_target = os.path.join(logpath, logfile)
     cmd = f'abcde -N -d "{devpath}"'
     if abcfile and os.path.isfile(abcfile):
-        cmd += f' -c {abcfile}'
+        cmd += f' -c "{abcfile}"'
     return f'{cmd} >> "{log_target}" 2>&1'
 
 
@@ -605,17 +726,21 @@ def rip_music(job, logfile):
     """
 
     abcfile = cfg.arm_config["ABCDE_CONFIG_FILE"]
+    cddb_dir = None
     if job.disctype == "music":
         logging.info("Disc identified as music")
         # Abandoned rips leave abcde.<discid> in $HOME; abcde resumes that
         # session and skips tracks it already grabbed. Start clean.
         stop_stray_abcde(job.devpath)
         clear_abcde_work_dirs()
+        abcfile, cddb_dir = prepare_abcde_names(
+            job, abcfile if abcfile and os.path.isfile(abcfile) else None
+        )
         cmd = abcde_rip_command(
             job.devpath,
             logfile,
             job.config.LOGPATH,
-            abcfile if os.path.isfile(abcfile) else None,
+            abcfile,
         )
 
         logging.debug(f"Sending command: {cmd}")
@@ -633,6 +758,9 @@ def rip_music(job, logfile):
             args = {"status": JobState.FAILURE.value, "errors": err}
             database_updater(args, job)
             logging.error(err)
+        finally:
+            if cddb_dir:
+                shutil.rmtree(cddb_dir, ignore_errors=True)
     return False
 
 
