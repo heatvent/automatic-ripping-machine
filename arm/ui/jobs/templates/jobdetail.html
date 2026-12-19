@@ -47,15 +47,9 @@
                                 {% endif %}
                             </div>
                         </div>
-                        {% if pipeline %}
-                        <div class="job-plot" role="region" aria-label="How this disc was processed">
-                            <h5>How this disc is processed</h5>
-                            <p class="mb-2">{{ pipeline.sentence }}</p>
-                            <ol class="pipeline-steps mb-0">
-                                {% for step in pipeline.steps %}
-                                <li>{{ step }}</li>
-                                {% endfor %}
-                            </ol>
+                        {% if profile_line %}
+                        <div class="job-plot" role="region" aria-label="Rip Profile">
+                            <p class="mb-0"><a href="{{ url_for('route_settings.rip_profile') }}"><strong>Rip Profile:</strong></a> {{ profile_line }}</p>
                         </div>
                         {% endif %}
                         {% if plot and not is_music %}

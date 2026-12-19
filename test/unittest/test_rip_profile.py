@@ -80,16 +80,16 @@ class TestProfileFromConfig(unittest.TestCase):
         summary = rp.profile_summary(rp.profile_from_config(BASE_CONFIG))
         self.assertEqual(
             summary,
-            "Lossless MKV · main movie · best English lossless audio · English forced + full subtitles",
+            "Lossless MKV · Main Movie · Best English Lossless Audio · English Forced + Full Subtitles",
         )
         compressed = rp.profile_summary(rp.profile_from_config(dict(
             BASE_CONFIG, SKIP_TRANSCODE=False, MAINFEATURE=False, MKV_AUDIO="all",
             MKV_SUBTITLES="forced", MKV_EXCLUDE_COMMENTARY=False)))
         self.assertIn("HandBrake (HQ 720p30 Surround for DVD, HQ 1080p30 Surround for Blu-ray)", compressed)
-        self.assertIn("whole disc (extras to extras folder)", compressed)
-        self.assertIn("all English audio tracks", compressed)
-        self.assertIn("English forced subtitles only", compressed)
-        self.assertIn("commentary kept", compressed)
+        self.assertIn("Whole Disc (Extras to Extras Folder)", compressed)
+        self.assertIn("All English Audio Tracks", compressed)
+        self.assertIn("English Forced Subtitles Only", compressed)
+        self.assertIn("Commentary Kept", compressed)
 
 
 class TestUpdatesFromForm(unittest.TestCase):

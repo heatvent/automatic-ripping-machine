@@ -193,29 +193,29 @@
                     parts.push("HandBrake (" + document.getElementById("preset_dvd").value + " for DVD, "
                         + document.getElementById("preset_bd").value + " for Blu-ray)");
                 }
-                parts.push(checked("scope") === "whole" ? "whole disc (extras to extras folder)" : "main movie");
+                parts.push(checked("scope") === "whole" ? "Whole Disc (Extras to Extras Folder)" : "Main Movie");
                 const audio = checked("audio");
                 if (audio === "best") {
-                    parts.push("best " + lang + " lossless audio");
+                    parts.push("Best " + lang + " Lossless Audio");
                 } else if (audio === "all") {
-                    parts.push("all " + lang + " audio tracks");
+                    parts.push("All " + lang + " Audio Tracks");
                 }
                 const forced = document.getElementById("subsForced").checked;
                 const full = document.getElementById("subsFull").checked;
                 const advanced = document.getElementById("subsHeading").dataset.advanced;
                 if (advanced && forced === initialForced && full === initialFull) {
-                    parts.push(advanced === "all" ? "all " + lang + " subtitle tracks" : "subtitles: " + advanced);
+                    parts.push(advanced === "all" ? "All " + lang + " Subtitle Tracks" : "Subtitles: " + advanced);
                 } else if (forced && full) {
-                    parts.push(lang + " forced + full subtitles");
+                    parts.push(lang + " Forced + Full Subtitles");
                 } else if (forced) {
-                    parts.push(lang + " forced subtitles only");
+                    parts.push(lang + " Forced Subtitles Only");
                 } else if (full) {
-                    parts.push(lang + " full subtitles");
+                    parts.push(lang + " Full Subtitles");
                 } else {
-                    parts.push("no subtitles");
+                    parts.push("No Subtitles");
                 }
                 if (document.getElementById("keepCommentary").checked) {
-                    parts.push("commentary kept");
+                    parts.push("Commentary Kept");
                 }
                 summary.textContent = parts.join(" \u00b7 ");
             }

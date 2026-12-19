@@ -160,32 +160,32 @@ def profile_summary(profile):
             f"HandBrake ({profile['preset_dvd'] or 'default'} for DVD, "
             f"{profile['preset_bd'] or 'default'} for Blu-ray)"
         )
-    parts.append("main movie" if profile["main_feature"] else "whole disc (extras to extras folder)")
+    parts.append("Main Movie" if profile["main_feature"] else "Whole Disc (Extras to Extras Folder)")
     if profile["audio"] == "best":
-        parts.append(f"best {lang} lossless audio")
+        parts.append(f"Best {lang} Lossless Audio")
     elif profile["audio"] == "all":
-        parts.append(f"all {lang} audio tracks")
+        parts.append(f"All {lang} Audio Tracks")
     elif profile["audio"] == "none":
-        parts.append("no audio")
+        parts.append("No Audio")
     else:
-        parts.append(f"{lang} audio ({profile['audio']})")
+        parts.append(f"{lang} Audio ({profile['audio']})")
     subs = profile["subtitles"]
     if subs == "all":
-        parts.append(f"all {lang} subtitle tracks")
+        parts.append(f"All {lang} Subtitle Tracks")
     elif subs in SUBTITLE_FLAGS:
         forced, full = SUBTITLE_FLAGS[subs]
         if forced and full:
-            parts.append(f"{lang} forced + full subtitles")
+            parts.append(f"{lang} Forced + Full Subtitles")
         elif forced:
-            parts.append(f"{lang} forced subtitles only")
+            parts.append(f"{lang} Forced Subtitles Only")
         elif full:
-            parts.append(f"{lang} full subtitles")
+            parts.append(f"{lang} Full Subtitles")
         else:
-            parts.append("no subtitles")
+            parts.append("No Subtitles")
     else:
-        parts.append(f"subtitles: {subs}")
+        parts.append(f"Subtitles: {subs}")
     if profile["keep_commentary"]:
-        parts.append("commentary kept")
+        parts.append("Commentary Kept")
     return " · ".join(parts)
 
 

@@ -20,6 +20,7 @@ import arm.config.config as cfg
 from arm.config.config_utils import display_date_format
 from arm.ui.forms import TitleSearchForm, ChangeParamsForm, TrackFormDynamic
 from arm.ui.workflow import movie_pipeline, music_pipeline
+from arm.ui.settings import rip_profile as rip_profile_utils
 
 route_jobs = Blueprint('route_jobs', __name__,
                        template_folder='templates',
@@ -239,6 +240,7 @@ def jobdetail():
         extra_facts = _album_facts(job, album)
         job.background = None
         pipeline = music_pipeline()
+        profile_line = "Audio CD · Album From MusicBrainz · All Tracks to the Music Folder"
     else:
         search_results = ui_utils.metadata_selector("get_details", job.title, job.year, job.imdb_id)
         if search_results and "Error" not in search_results:
@@ -253,8 +255,15 @@ def jobdetail():
             "MKV_LANG": cfg.arm_config.get("MKV_LANG"),
             "USE_FFMPEG": getattr(cfg_job, "USE_FFMPEG", cfg.arm_config.get("USE_FFMPEG")),
         })
+        job_settings = dict(cfg.arm_config)
+        for key in ("SKIP_TRANSCODE", "MAINFEATURE"):
+            value = getattr(cfg_job, key, None)
+            if value is not None:
+                job_settings[key] = value
+        profile_line = rip_profile_utils.profile_summary(rip_profile_utils.profile_from_config(job_settings))
 
     return render_template('jobdetail.html',
+                           profile_line=profile_line,
                            jobs=job,
                            tracks=tracks,
                            is_music=is_music,
