@@ -9,6 +9,7 @@ alerts are unchanged. ui_settings.notify_refresh is still present; dropping
 it needs a later revision. Downgrade is a no-op because the table had no
 data worth restoring.
 """
+import sqlalchemy as sa
 from alembic import op
 
 
@@ -19,7 +20,10 @@ depends_on = None
 
 
 def upgrade():
-    op.drop_table('notifications')
+    # Fresh installs (and some older upgrade paths) never created the table.
+    inspector = sa.inspect(op.get_bind())
+    if inspector.has_table('notifications'):
+        op.drop_table('notifications')
 
 
 def downgrade():

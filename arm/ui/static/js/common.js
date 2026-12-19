@@ -40,12 +40,13 @@ function addJobItem(job, authenticated) {
     // Local server or remote
     const idsplit = String(job.job_id).split("_");
     const jobHref = (idsplit[1] === undefined)
-        ? `/jobdetail?job_id=${job.job_id}`
-        : `${job.server_url}/jobdetail?job_id=${idsplit[1]}`;
-    let x = `<div class="col-md-4" id="jobId${job.job_id}"><div class="card m-3 mx-auto">`;
-    x += `<div class="card-header row no-gutters justify-content-center"><strong id="jobId${job.job_id}_header">${titleManual(job)}</strong></div>`;
+        ? `/jobdetail?job_id=${encodeURIComponent(job.job_id)}`
+        : `${safeUrl(job.server_url, "")}/jobdetail?job_id=${encodeURIComponent(idsplit[1])}`;
+    const cardId = escapeHtml(job.job_id);
+    let x = `<div class="col-md-4" id="jobId${cardId}"><div class="card m-3 mx-auto">`;
+    x += `<div class="card-header row no-gutters justify-content-center"><strong id="jobId${cardId}_header">${escapeHtml(titleManual(job))}</strong></div>`;
     x += `<div class="job-card-body">`;
-    x += `<div class="job-card-poster"><a href="${jobHref}">${posterCheck(job)}</a></div>`;
+    x += `<div class="job-card-poster"><a href="${escapeHtml(jobHref)}">${posterCheck(job)}</a></div>`;
     x += buildMiddleSection(job);
     x += buildRightSection(job, idsplit, authenticated);
     x += playlistPickerHtml(job, idsplit);
@@ -59,7 +60,24 @@ function escapeHtml(text) {
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+/* Escape text, keeping line breaks (stage text uses "\n"; older rows used <br>). */
+function escapeMultiline(text) {
+    return escapeHtml(text)
+        .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
+        .replace(/\r?\n/g, "<br>");
+}
+
+/* Only http(s) URLs and same-site paths; anything else becomes the fallback. */
+function safeUrl(url, fallback) {
+    const text = String(url == null ? "" : url).trim();
+    if (/^https?:\/\//i.test(text) || (text.charAt(0) === "/" && text.charAt(1) !== "/")) {
+        return text;
+    }
+    return fallback;
 }
 
 function jobErrorsHtml(job) {
@@ -74,21 +92,23 @@ function transcodingCheck(job) {
     const transcodeBar = (job.status === "transcoding" || job.status === "waiting_transcode") && job.stage && job.progress;
     const musicBar = job.disctype === "music" && job.stage;
     if (rippingBar || transcodeBar || musicBar) {
-        x += `<div id="jobId${job.job_id}_stage"><strong>Stage: </strong>${job.stage}</div>`;
-        x += `<div id="jobId${job.job_id}_progress" >`;
+        const jid = escapeHtml(job.job_id);
+        const pct = Number(job.progress_round) || 0;
+        x += `<div id="jobId${jid}_stage"><strong>Stage: </strong>${escapeMultiline(job.stage)}</div>`;
+        x += `<div id="jobId${jid}_progress" >`;
         x += `<div class="progress">
                 <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar"
-                aria-valuenow="${job.progress_round}" aria-valuemin="0" aria-valuemax="100"
-                style="width: ${job.progress_round}%;">
+                aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"
+                style="width: ${pct}%;">
                     <small class="justify-content-center d-flex position-absolute w-100">
-                        ${job.progress}%
+                        ${escapeHtml(job.progress)}%
                     </small>
                 </div>
               </div></div>`;
-        x += `<div id="jobId${job.job_id}_eta"><strong>ETA: </strong>${job.eta}</div>`;
+        x += `<div id="jobId${jid}_eta"><strong>ETA: </strong>${escapeHtml(job.eta)}</div>`;
         if (transcodeBar) {
-            x += `<div id="jobId${job.job_id}_cur_fps"><strong>CUR FPS: </strong>${job.cur_fps}</div>`;
-            x += `<div id="jobId${job.job_id}_avg_fps"><strong>AVG FPS: </strong>${job.avg_fps}</div>`;
+            x += `<div id="jobId${jid}_cur_fps"><strong>CUR FPS: </strong>${escapeHtml(job.cur_fps)}</div>`;
+            x += `<div id="jobId${jid}_avg_fps"><strong>AVG FPS: </strong>${escapeHtml(job.avg_fps)}</div>`;
         }
     }
     // Use ARM Date Format from Settings when the API sends it.
@@ -97,10 +117,10 @@ function transcodingCheck(job) {
     } else {
         const d = new Date(Date.parse(job.start_time));
         const datestring = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-        x += `<strong>Start Date:</strong> ${datestring}<br>`;
+        x += `<strong>Start Date:</strong> ${escapeHtml(datestring)}<br>`;
         x += `<strong>Start Time:</strong> ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}<br>`;
     }
-    x += `<strong>Job Time:</strong> ${job.job_length === undefined ? "Ongoing" : job.job_length}<br>`;
+    x += `<strong>Job Time:</strong> ${job.job_length === undefined ? "Ongoing" : escapeHtml(job.job_length)}<br>`;
     return x;
 }
 
@@ -125,14 +145,14 @@ function hasPosterUrl(job) {
 function albumCoverFallback(job) {
     const crc = String((job && job.crc_id) || "");
     if (isMusicJob(job) && (crc.match(/-/g) || []).length === 4) {
-        return `https://coverartarchive.org/release/${crc}/front-500`;
+        return `https://coverartarchive.org/release/${encodeURIComponent(crc)}/front-500`;
     }
     return "";
 }
 
 function jobPosterSrc(job) {
-    if (hasPosterUrl(job)) {
-        return job.poster_url;
+    if (hasPosterUrl(job) && safeUrl(job.poster_url, "")) {
+        return safeUrl(job.poster_url, "");
     }
     const cover = albumCoverFallback(job);
     if (cover) {
@@ -156,18 +176,19 @@ function jobCoverClass(job, extraClass) {
 }
 
 function jobCoverHtml(job, extraClass, imgAttrs) {
-    const id = imgAttrs && imgAttrs.id ? ` id="${imgAttrs.id}"` : "";
+    const id = imgAttrs && imgAttrs.id ? ` id="${escapeHtml(imgAttrs.id)}"` : "";
     const placeholder = isMusicJob(job) ? "/static/img/music.png" : "/static/img/none.png";
     const onerror = ` onerror="this.onerror=null;this.src='${placeholder}'"`;
-    return `<span class="${jobCoverClass(job, extraClass)}"><img${id} src="${jobPosterSrc(job)}" alt="" loading="lazy"${onerror}></span>`;
+    return `<span class="${escapeHtml(jobCoverClass(job, extraClass))}"><img${id} src="${escapeHtml(jobPosterSrc(job))}" alt="" loading="lazy"${onerror}></span>`;
 }
 
 function musicCheck(job, idsplit) {
     let x = "";
     if (!isMusicJob(job)) {
-        x = `<a href="titlesearch?job_id=${idsplit[1]}" class="btn btn-sm btn-primary">Title Search</a>
-             <a href="customTitle?job_id=${idsplit[1]}" class="btn btn-sm btn-primary">Custom Title</a>
-             <a href="changeparams?config_id=${idsplit[1]}" class="btn btn-sm btn-primary">Edit Settings</a>`;
+        const jid = encodeURIComponent(idsplit[1]);
+        x = `<a href="titlesearch?job_id=${jid}" class="btn btn-sm btn-primary">Title Search</a>
+             <a href="customTitle?job_id=${jid}" class="btn btn-sm btn-primary">Custom Title</a>
+             <a href="changeparams?config_id=${jid}" class="btn btn-sm btn-primary">Edit Settings</a>`;
     }
     return x;
 }
@@ -233,7 +254,7 @@ function statusClass(status) {
 function statusBadgeHtml(id, status, job) {
     const label = statusLabel(status, job);
     const raw = String(status == null ? "" : status);
-    return `<span id="${id}" class="${statusClass(status)}" title="${label}" data-status="${raw}">${label}</span>`;
+    return `<span id="${escapeHtml(id)}" class="${escapeHtml(statusClass(status))}" title="${escapeHtml(label)}" data-status="${escapeHtml(raw)}">${escapeHtml(label)}</span>`;
 }
 
 function titleManual(job) {
@@ -260,17 +281,18 @@ function playlistPickerHtml(job, idsplit) {
         return "";
     }
     const picks = Array.isArray(job.playlist_picks) ? job.playlist_picks : [];
-    const jobId = idsplit[1];
+    const jobId = escapeHtml(idsplit[1]);
     let rows = picks.map(function (pick) {
         const suggested = pick.suggested ? " <span class=\"playlist-suggested\">suggested</span>" : "";
-        return `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="${pick.track_number}">
-            Title ${pick.track_number} · ${pick.length_hms || ""} · ${pick.chapters || 0} ch · ${formatBytes(pick.filesize)}${suggested}
+        const track = escapeHtml(pick.track_number);
+        return `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="${track}">
+            Title ${track} · ${escapeHtml(pick.length_hms || "")} · ${Number(pick.chapters) || 0} ch · ${formatBytes(pick.filesize)}${suggested}
         </button>`;
     }).join("");
     if (!rows) {
         rows = `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="suggested">Use suggested title</button>`;
     }
-    return `<div class="playlist-picker" id="jobId${job.job_id}_playlist">
+    return `<div class="playlist-picker" id="jobId${escapeHtml(job.job_id)}_playlist">
         <div class="playlist-picker-label">This disc repeats the movie playlist. Pick a title, or ARM will use the suggested one in five minutes.</div>
         <div class="btn-group-vertical job-actions playlist-picks">${rows}
             <button type="button" class="btn btn-sm btn-secondary playlist-pick" data-job="${jobId}" data-track="all">Rip all similar titles</button>
@@ -281,10 +303,11 @@ function playlistPickerHtml(job, idsplit) {
 function buildMiddleSection(job) {
     let x;
     x = "<div class=\"job-card-details\"><div class=\"card-body px-1 py-1\">";
-    x += `<div id="jobId${job.job_id}_video_type"><strong>Type: </strong>${jobTypeLabel(job)}</div>`;
-    x += `<div id="jobId${job.job_id}_devpath"><strong>Device: </strong>${job.devpath}</div>`;
+    const jid = escapeHtml(job.job_id);
+    x += `<div id="jobId${jid}_video_type"><strong>Type: </strong>${escapeHtml(jobTypeLabel(job))}</div>`;
+    x += `<div id="jobId${jid}_devpath"><strong>Device: </strong>${escapeHtml(job.devpath)}</div>`;
     x += `<div><strong>Status: </strong>${statusBadgeHtml("jobId" + job.job_id + "_status", job.status, job)}</div>`;
-    x += `<div id="jobId${job.job_id}_progress_section">${transcodingCheck(job)}</div></div></div>`;
+    x += `<div id="jobId${jid}_progress_section">${transcodingCheck(job)}</div></div></div>`;
     return x;
 }
 
@@ -304,19 +327,22 @@ function buildRightSection(job, idsplit, authenticated) {
     const showActions = onHome ? authenticated === true : true;
     if (showActions) {
         const hideRemote = onHome && idsplit[0] !== "0" ? "style=\"display: none;\"" : "";
+        const jidAttr = escapeHtml(idsplit[1]);
+        const jidUrl = encodeURIComponent(idsplit[1]);
+        const logUrl = `logs?logfile=${encodeURIComponent(job.logfile || "")}&mode=full`;
         x += `<div class="btn-group-vertical job-actions" role="group" aria-label="buttons" ${hideRemote}>`;
         if (onHome) {
-            x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="abandon" data-jobid="${idsplit[1]}"
-              data-href="json?job=${idsplit[1]}&mode=abandon">Abandon Job</button>
-              <a href="logs?logfile=${job.logfile}&mode=full" class="btn btn-sm btn-primary">View Logfile</a>`;
+            x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="abandon" data-jobid="${jidAttr}"
+              data-href="json?job=${jidUrl}&amp;mode=abandon">Abandon Job</button>
+              <a href="${logUrl}" class="btn btn-sm btn-primary">View Logfile</a>`;
             if (typeof isMusicJob === "function" && isMusicJob(job)) {
-                x += `<a href="titlesearch?job_id=${idsplit[1]}" class="btn btn-sm btn-primary">Title Search</a>
-              <a href="customTitle?job_id=${idsplit[1]}" class="btn btn-sm btn-primary">Custom Title</a>`;
+                x += `<a href="titlesearch?job_id=${jidUrl}" class="btn btn-sm btn-primary">Title Search</a>
+              <a href="customTitle?job_id=${jidUrl}" class="btn btn-sm btn-primary">Custom Title</a>`;
             }
         } else {
-            x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="delete" data-jobid="${idsplit[1]}"
-              data-href="json?job=${idsplit[1]}&mode=delete">Delete Job</button>
-              <a href="logs?logfile=${job.logfile}&mode=full" class="btn btn-sm btn-primary">View Logfile</a>`;
+            x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="delete" data-jobid="${jidAttr}"
+              data-href="json?job=${jidUrl}&amp;mode=delete">Delete Job</button>
+              <a href="${logUrl}" class="btn btn-sm btn-primary">View Logfile</a>`;
         }
         x += `</div>`;
     }

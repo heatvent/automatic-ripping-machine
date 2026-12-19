@@ -22,6 +22,10 @@
                 Restore replaces configuration and job history, then asks the web UI to restart.
                 It is blocked while a rip or transcode is running.
             </p>
+            <p class="maintenance-warn">
+                The backup zip contains your API keys, notification tokens and the admin password hash.
+                Store it somewhere private and do not share it.
+            </p>
             <div class="maintenance-actions">
                 <a class="btn btn-secondary" href="{{ url_for('route_settings.download_backup') }}">
                     Download backup zip

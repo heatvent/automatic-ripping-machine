@@ -212,8 +212,14 @@ def pick_cd_release(release_list, wanted_tracks=None):
     return scored[0][1], scored[0][2]
 
 
-def apply_album_release(job, release, medium, disc_info) -> str:
-    """Store artist/album/year/tracks from one MusicBrainz release."""
+def apply_album_release(job, release, medium, disc_info, manual=False) -> str:
+    """Store artist/album/year/tracks from one MusicBrainz release.
+
+    With ``manual`` the job's existing tracks are replaced and the *_manual
+    fields are set too (a release the user picked).
+    """
+    if manual:
+        u.delete_job_tracks(job)
     process_tracks(job, medium.get("track-list") or [])
     new_year = check_date(release)
     title = str(release.get("title") or "no title")
@@ -235,6 +241,14 @@ def apply_album_release(job, release, medium, disc_info) -> str:
         "poster_url": poster,
         "poster_url_auto": poster,
     }
+    if manual:
+        args.update({
+            "title_manual": artist_title,
+            "year_manual": str(new_year),
+            "video_type_manual": "Music",
+            "poster_url_manual": poster,
+            "label": artist_title,
+        })
     logging.info("CD args: %s", args)
     u.database_updater(args, job)
     cover = (release.get("cover-art-archive") or {}).get("artwork")
@@ -448,6 +462,101 @@ _RELEASE_MBID = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
 _PLACEHOLDER_TITLES = frozenset({"", "not identified", "none", "null", "title unknown"})
+_PLACEHOLDER_NAMES = _PLACEHOLDER_TITLES | frozenset({
+    "unknown", "unknown artist", "unknown album", "untitled", "no title", "music_cd", "music cd",
+})
+
+
+def is_placeholder_title(value):
+    """True for empty or made-up music names ("not identified", "Unknown Artist", ...)."""
+    return " ".join(str(value or "").split()).lower() in _PLACEHOLDER_NAMES
+
+
+def needs_identification(job):
+    """True when ARM has no real MusicBrainz identification for this CD yet."""
+    if getattr(job, "title_manual", None):
+        return False
+    if not getattr(job, "hasnicetitle", False):
+        return True
+    return is_placeholder_title(getattr(job, "title", None))
+
+
+def identify_with_retry(job, delays=(5.0, 15.0)):
+    """Retry ARM's MusicBrainz lookup with back-off after a failed first try.
+
+    Each round already retries busy errors itself (musicbrainzngs keeps to
+    MusicBrainz's 1 request/s limit); this adds whole extra rounds for a
+    service that was briefly down. Returns the artist/title or "".
+    """
+    if cfg.arm_config.get('GET_AUDIO_TITLE') != 'musicbrainz':
+        return ""
+    result = ""
+    for attempt in range(len(delays) + 1):
+        if attempt:
+            logging.info("Retrying MusicBrainz identification in %ss (round %s/%s)",
+                         delays[attempt - 1], attempt + 1, len(delays) + 1)
+            time.sleep(delays[attempt - 1])
+        try:
+            result = main(job)
+        except Exception as error:  # noqa: BLE001
+            logging.warning("MusicBrainz identification failed: %s", error)
+            result = ""
+        if result:
+            u.database_updater({"label": result}, job)
+            return result
+    logging.info("MusicBrainz did not identify this CD; abcde will do its own lookup.")
+    return ""
+
+
+def apply_manual_pick(job):
+    """Make sure a release picked during the manual wait is what gets ripped.
+
+    The UI stores the pick's MBID in crc_id and the display name in
+    title_manual. If the job's artist/album/tracks don't belong to that pick
+    yet, load the release and replace them. Returns True when applied.
+    """
+    manual = getattr(job, "title_manual", None)
+    mbid = getattr(job, "crc_id", None)
+    if not manual or not is_release_mbid(mbid):
+        return False
+    artist, album = u.split_dtitle(getattr(job, "title_auto", None))
+    if artist and album and u.clean_for_filename(f"{artist} {album}") == u.clean_for_filename(manual):
+        return False  # already applied (apply_release sets both)
+    return bool(apply_release(job, mbid))
+
+
+def fetch_release(mbid, arm_version="unknown"):
+    """Full MusicBrainz release (with media and recordings), or None."""
+    if not is_release_mbid(mbid):
+        return None
+    try:
+        _mb_useragent(arm_version)
+        info = mb.get_release_by_id(
+            mbid, includes=["artist-credits", "recordings", "release-groups", "media"]
+        )
+    except mb.WebServiceError:
+        logging.warning("MusicBrainz release lookup failed for %s", mbid, exc_info=True)
+        return None
+    return info.get("release") or None
+
+
+def apply_release(job, mbid):
+    """Apply a release the user picked: artist/album/year/poster and its tracks.
+
+    Replaces the tracks stored from the automatic identification (which came
+    from the first matching release). Returns the display title, or "" when
+    the release could not be loaded (the job is then left unchanged).
+    """
+    release = fetch_release(mbid, getattr(job, "arm_version", None) or "unknown")
+    if not release:
+        return ""
+    picked, medium = pick_cd_release([release], getattr(job, "no_of_titles", None))
+    if not picked or not medium:
+        logging.warning("MusicBrainz release %s has no usable medium", mbid)
+        return ""
+    title = apply_album_release(job, picked, medium, {}, manual=True)
+    logging.info("Applied manually picked release %s: %s", mbid, title)
+    return title
 
 
 def is_release_mbid(value):

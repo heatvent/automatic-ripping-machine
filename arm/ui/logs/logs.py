@@ -1,6 +1,7 @@
 """Log viewer (/logs, /logreader) and a bookmark redirect for /listlogs."""
 
 import os
+import time
 from pathlib import Path
 from flask_login import LoginManager, login_required  # noqa: F401
 from flask import render_template, request, Blueprint, send_file, session, redirect, url_for
@@ -9,6 +10,7 @@ from werkzeug.routing import ValidationError
 import arm.ui.utils as ui_utils
 from arm.ui import app
 import arm.config.config as cfg
+from arm.models.job import Job, JOB_STATUS_FINISHED
 
 route_logs = Blueprint('route_logs', __name__,
                        template_folder='templates',
@@ -65,7 +67,37 @@ def logreader():
     if mode not in ("armcat", "full", "tail"):
         raise ValidationError
 
-    text = ui_utils.read_log_for_view(full_path, mode)
-    response = app.response_class(text, mimetype='text/plain')
+    try:
+        stat = os.stat(full_path)
+        etag = f'"{mode}-{stat.st_size}-{stat.st_mtime_ns}"'
+    except OSError:
+        stat = None
+        etag = f'"{mode}-missing"'
+    active = "1" if _log_is_active(request.args.get('logfile'), stat) else "0"
+    if request.headers.get("If-None-Match") == etag:
+        # Unchanged since the last poll: do not re-read the file.
+        response = app.response_class("", status=304)
+    else:
+        text = ui_utils.read_log_for_view(full_path, mode)
+        response = app.response_class(text, mimetype='text/plain')
+    response.headers["ETag"] = etag
+    response.headers["X-Log-Active"] = active
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+LOG_IDLE_SECONDS = 600
+
+
+def _log_is_active(logfile, stat):
+    """True while the log's job is unfinished, or (no job) it changed recently."""
+    try:
+        job = Job.query.filter_by(logfile=logfile).order_by(Job.job_id.desc()).first()
+    except Exception:  # noqa: BLE001
+        job = None
+    if job is not None:
+        finished = {state.value for state in JOB_STATUS_FINISHED}
+        return job.status not in finished
+    if stat is None:
+        return True
+    return (time.time() - stat.st_mtime) < LOG_IDLE_SECONDS

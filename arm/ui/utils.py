@@ -21,9 +21,7 @@ from flask_login import current_user
 
 import arm.config.config as cfg
 from arm.config.config_utils import (
-    arm_yaml_test_bool,
     is_secret_setting_key,
-    restore_masked_value,
     setting_value_as_text,
 )
 from arm.config import config_utils
@@ -34,6 +32,7 @@ from arm.models.ui_settings import UISettings
 from arm.models.user import User
 from arm.title_format import clean_for_filename  # noqa: F401
 from arm.ui import app, db
+from arm.ui import security
 from arm.ui.metadata import tmdb_search, get_tmdb_poster, tmdb_find, call_omdb_api
 from arm.ui.settings import DriveUtils
 
@@ -618,38 +617,46 @@ def find_folder_in_log(job_log, default_directory):
     return default_directory
 
 
+def _allowed_arm_keys(comments):
+    """Keys the UI may write to arm.yaml: existing keys plus documented ones."""
+    allowed = set(cfg.arm_config.keys())
+    if isinstance(comments, dict):
+        allowed.update(key for key in comments if key != "ARM_CFG_GROUPS")
+    return {key for key in allowed if security.yaml_key_ok(key)}
+
+
 def build_arm_cfg(form_data, comments):
     """
     Main function for saving new updated arm.yaml\n
+    Only keys that already exist in arm.yaml (or are documented in
+    comments.json) are written. Values are rendered as safe YAML scalars.
     :param form_data: post data
     :param comments: comments file loaded as dict
     :return: full new arm.yaml as a String
     """
     arm_cfg = comments['ARM_CFG_GROUPS']['BEGIN'] + "\n\n"
-    # This is not the safest way to do things.
-    # It assumes the user isn't trying to mess with us.
-    # This really should be hard coded.
     app.logger.debug("save_settings: START")
+    allowed = _allowed_arm_keys(comments)
     merged = dict(cfg.arm_config)
+    ordered_keys = [key for key in cfg.arm_config.keys() if security.yaml_key_ok(key)]
     for key, value in form_data.items():
         if key == "csrf_token":
             continue
+        if key not in allowed:
+            app.logger.warning(f"save_settings: ignoring unknown setting [{str(key)[:64]}]")
+            continue
         merged[key] = value
-    ordered_keys = list(cfg.arm_config.keys())
-    for key in form_data:
-        if key not in ordered_keys and key != "csrf_token":
+        if key not in ordered_keys:
             ordered_keys.append(key)
     for key in ordered_keys:
         value = merged.get(key)
         value = setting_value_as_text(value).strip()
         if is_secret_setting_key(key):
-            value = restore_masked_value(value, cfg.arm_config.get(key))
-        # Check if value contains "KEY" or "API" (any case)
+            value = setting_value_as_text(security.restore_secret(value, cfg.arm_config.get(key))).strip()
         if re.search(r"_KEY|_API|_PASSWORD", key):
             key_value = "####--redacted--####"
         else:
             key_value = value
-        # Print output
         app.logger.debug(f"save_settings: [{key}] = {key_value} ")
 
         # Add any grouping comments
@@ -659,13 +666,9 @@ def build_arm_cfg(form_data, comments):
             arm_cfg += "\n" + comments[str(key)] + "\n" if comments[str(key)] != "" else ""
         except KeyError:
             arm_cfg += "\n"
-        # test if key value is an int
-        try:
-            post_value = int(value)
-            arm_cfg += f"{key}: {post_value}\n"
-        except ValueError:
-            # Test if value is Boolean
-            arm_cfg += config_utils.arm_yaml_test_bool(key, value)
+        if key == "WEBSERVER_IP":
+            value = value.lower()
+        arm_cfg += f"{key}: {security.yaml_scalar(value)}\n"
 
     app.logger.debug("save_settings: FINISH")
     return arm_cfg
@@ -674,37 +677,62 @@ def build_arm_cfg(form_data, comments):
 def build_apprise_cfg(form_data):
     """
     Main function for saving new updated apprise.yaml\n
+    Only keys already present in apprise.yaml are written.
     :param form_data: post data
-    :return: full new arm.yaml as a String
+    :return: full new apprise.yaml as a String
     """
-    # This really should be hard coded.
     app.logger.debug("save_apprise: START")
-    apprise_cfg = "\n\n"
+    current_cfg = cfg.apprise_config if isinstance(cfg.apprise_config, dict) else {}
+    merged = dict(current_cfg)
     for key, value in form_data.items():
         # Skip the Cross Site Request Forgery (CSRF) token
         if key == "csrf_token":
             continue
-        # Strip whitespace from values to prevent issues with keys/values
-        if isinstance(value, str):
-            value = value.strip()
-        current = ""
-        if isinstance(cfg.apprise_config, dict):
-            current = cfg.apprise_config.get(key)
-        value = restore_masked_value(value, current)
-        # Do not log webhook URLs or tokens
-        key_value = "####--redacted--####"
-        # Print output
-        app.logger.debug(f"save_settings: [{key}] = {key_value} ")
-
-        # test if key value is an int
-        try:
-            post_value = int(value)
-            apprise_cfg += f"{key}: {post_value}\n"
-        except ValueError:
-            # Test if value is Boolean
-            apprise_cfg += arm_yaml_test_bool(key, value)
+        if key not in current_cfg or not security.yaml_key_ok(key):
+            app.logger.warning(f"save_apprise: ignoring unknown setting [{str(key)[:64]}]")
+            continue
+        merged[key] = security.restore_secret(value, current_cfg.get(key))
+    apprise_cfg = "\n\n"
+    for key, value in merged.items():
+        if not security.yaml_key_ok(key):
+            continue
+        apprise_cfg += f"{key}: {security.yaml_scalar(setting_value_as_text(value))}\n"
     app.logger.debug("save_apprise: FINISH")
     return apprise_cfg
+
+
+def atomic_write_text(path, content):
+    """Write a text file via a temp file + rename, keeping path.bak."""
+    import tempfile
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    handle, tmp_path = tempfile.mkstemp(dir=directory, prefix=".arm-write-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as tmp:
+            tmp.write(content)
+        if os.path.isfile(path):
+            try:
+                shutil.copymode(path, tmp_path)
+                shutil.copy2(path, path + ".bak")
+            except OSError:
+                pass
+        os.replace(tmp_path, path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
+
+def write_arm_yaml(content, path=None):
+    """Validate and atomically write arm.yaml (keeps arm.yaml.bak)."""
+    target = path or cfg.arm_config_path
+    return security.safe_write_yaml(target, content, required_keys=[key for key in cfg.arm_config.keys() if security.yaml_key_ok(key)])
+
+
+def write_apprise_yaml(content, path=None):
+    """Validate and atomically write apprise.yaml (keeps apprise.yaml.bak)."""
+    target = path or cfg.apprise_config_path
+    current = cfg.apprise_config if isinstance(cfg.apprise_config, dict) else {}
+    return security.safe_write_yaml(target, content, required_keys=[key for key in current.keys() if security.yaml_key_ok(key)])
 
 
 def get_processor_name():
@@ -766,9 +794,9 @@ def job_id_validator(job_id):
     :return: bool if is valid
     """
     try:
-        int(job_id.strip())
+        int(str(job_id).strip()) if job_id is not None else int("x")
         valid = True
-    except AttributeError:
+    except (AttributeError, TypeError, ValueError):
         valid = False
     return valid
 

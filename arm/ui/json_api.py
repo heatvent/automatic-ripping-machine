@@ -298,7 +298,7 @@ def process_makemkv_logfile(job, job_results):
                             f"{job_stage_index.group(1)}"
                             )
             app.logger.debug(f"job_stage_index: {job_stage_index}")
-            current_index = f"Track {job_batch_info.group(2)}/{job_batch_info.group(3)}<br>{job_stage_index.group(3)}"
+            current_index = f"Track {job_batch_info.group(2)}/{job_batch_info.group(3)}\n{job_stage_index.group(3)}"
             job.stage = job_results['stage'] = current_index
             db.session.commit()
         except Exception as error:
@@ -657,9 +657,57 @@ def generate_log(logpath, job_id):
             'escaped': True, 'job_title': title_year}
 
 
+# A ripper process must have been started within this window around job.start_time
+# (start_time is written a little after the process starts).
+_PID_START_BEFORE_SEC = 3600
+_PID_START_AFTER_SEC = 300
+
+
+def _looks_like_arm_ripper(cmdline):
+    for arg in cmdline or []:
+        text = str(arg)
+        if text.endswith("arm/ripper/main.py") or text in ("arm.ripper.main",):
+            return True
+    return False
+
+
+def verify_job_process(job):
+    """Return (True, "") if job.pid is still this job's ARM ripper, else (False, reason)."""
+    pid = getattr(job, "pid", None)
+    if not pid:
+        return False, "no pid recorded"
+    try:
+        proc = psutil.Process(int(pid))
+        cmdline = proc.cmdline()
+        created = proc.create_time()
+    except psutil.NoSuchProcess:
+        return False, "process not running"
+    except (psutil.AccessDenied, psutil.ZombieProcess, ValueError, TypeError) as err:
+        return False, f"process not readable ({err.__class__.__name__})"
+    if not _looks_like_arm_ripper(cmdline):
+        return False, "process is not an ARM ripper"
+    pid_hash = getattr(job, "pid_hash", None)
+    if pid_hash:
+        if hash(proc) != pid_hash:
+            return False, "process id was reused"
+        return True, ""
+    start = getattr(job, "start_time", None)
+    if start is None:
+        return False, "job has no start time"
+    try:
+        started = start.timestamp()
+    except (AttributeError, OverflowError, OSError, ValueError):
+        return False, "job start time unreadable"
+    if created < started - _PID_START_BEFORE_SEC or created > started + _PID_START_AFTER_SEC:
+        return False, "process start time does not match the job"
+    return True, ""
+
+
 def abandon_job(job_id):
     """
     json api abandon job\n
+    Only jobs that are still active can be abandoned. The recorded pid is only
+    killed when it is verifiably this job's ARM ripper process.
     :param str job_id: the job id
     :return: json/dict
     """
@@ -669,29 +717,47 @@ def abandon_job(job_id):
         'mode': 'abandon'
     }
     if not job_id_validator(job_id):
+        json_return["Error"] = "Invalid job"
         return json_return
 
     job = Job.query.get(int(job_id))
     if job is None:
         json_return["Error"] = "Job not found"
         return json_return
-    job.status = JobState.FAILURE.value
-    try:
-        terminate_process(job.pid)
-    except Exception as err:
-        db.session.rollback()
-        json_return["Error"] = str(err)
-        json_return['success'] = False
-        app.logger.debug("Job ERROR: %s couldn't be abandoned. Reverting db changes - %s",
-                         job.pid, json_return["Error"])
+    finished = {state.value for state in JOB_STATUS_FINISHED}
+    if job.status in finished:
+        json_return["Error"] = "Job has already finished"
         return json_return
-    from arm.ripper.utils import clear_abcde_work_dirs, stop_stray_abcde
-    stop_stray_abcde(job.devpath)
+    verified, reason = verify_job_process(job)
+    job.status = JobState.FAILURE.value
+    if verified:
+        try:
+            terminate_process(job.pid)
+        except Exception as err:
+            db.session.rollback()
+            json_return["Error"] = str(err)
+            json_return['success'] = False
+            app.logger.debug("Job ERROR: %s couldn't be abandoned. Reverting db changes - %s",
+                             job.pid, json_return["Error"])
+            return json_return
+        from arm.ripper.utils import stop_stray_abcde
+        stop_stray_abcde(job.devpath)
+    else:
+        app.logger.warning("Abandon job %s: not killing pid %s (%s); marking it failed only.",
+                           job.job_id, job.pid, reason)
     if str(job.disctype or "").lower() == "music" or str(job.video_type or "").lower() == "music":
-        clear_abcde_work_dirs()
+        # Remove only this disc's abcde session folder (read from the disc, so before eject);
+        # otherwise the next rip of the same CD resumes part-way through.
+        from arm.ripper.utils import clear_job_abcde_work_dirs
+        clear_job_abcde_work_dirs(job)
     job.eject()
     json_return['success'] = True
     db.session.commit()
+    try:
+        from arm.ripper.utils import release_job_drive
+        release_job_drive(job)
+    except Exception as err:  # never fail the abandon because of the drive release
+        app.logger.warning("Abandon job %s: drive release failed: %s", job.job_id, err)
     return json_return
 
 

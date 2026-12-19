@@ -11,7 +11,7 @@
                             {% for category, message in messages %}
                                 <div class="alert alert-{{ category if category != "message" else 'info' }} text-center"
                                      role="alert">
-                                    <p class="alert-heading">{{ message|safe }}</p>
+                                    <p class="alert-heading">{{ message }}</p>
                                 </div>
                             {% endfor %}
                         {% endif %}

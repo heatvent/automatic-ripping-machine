@@ -84,12 +84,21 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     # Update final path if user has set a custom/manual title
     logging.debug(f"Job title status: [{job.title_manual}]")
     if job.title_manual:
-        # Remove the old final dir
-        utils.delete_raw_files([final_directory])
-        job_title = utils.fix_job_title(job)
-        final_directory = os.path.join(job.config.COMPLETED_PATH, type_sub_folder, job_title)
-        # Update the job.path with the final directory
-        utils.database_updater({'path': final_directory}, job)
+        new_type_folder = utils.convert_job_type(job.video_type)
+        new_title = utils.fix_job_title(job)
+        if (new_type_folder, new_title) == (type_sub_folder, job_title):
+            logging.info("Manual title gives the same folder name; keeping the output folder.")
+        else:
+            # Never delete the old folder: move what is in it (poster) and
+            # remove it only when empty. The new name gets the same
+            # duplicate-folder check as the original one.
+            new_directory = utils.unique_output_dir(
+                os.path.join(job.config.COMPLETED_PATH, new_type_folder, new_title), job
+            )
+            utils.relocate_dir_contents(final_directory, new_directory)
+            final_directory = new_directory
+            # Update the job.path with the final directory
+            utils.database_updater({'path': final_directory}, job)
 
     # Move to final folder
     move_files_post(transcode_out_path, job)
@@ -100,7 +109,8 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     # Set permissions if arm.yaml requires it
     utils.set_permissions(final_directory)
     # If set in the arm.yaml remove the raw files
-    utils.delete_raw_files([transcode_in_path, transcode_out_path, makemkv_out_path])
+    # (kept when any file could not be moved to the completed folder)
+    utils.delete_raw_files([transcode_in_path, transcode_out_path, makemkv_out_path], job=job)
     # report errors if any
     notify_exit(job)
     logging.info("************* ARM processing complete *************")

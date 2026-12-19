@@ -23,7 +23,7 @@ $(document).ready(function () {
             // Add the spinner to let them know we are loading
             $("#m-body").append("<div class=\"d-flex justify-content-center\"><div class=\"spinner-border\" role=\"status\">" +
                                 "<span class=\"sr-only\">Loading...</span></div></div>");
-            $.get(hrrref, function (data) {
+            $.post(hrrref, function (data) {
                 if (data.success && data.mode === "abandon") {
                     $("#id" + activeJob).remove();
                     $("#message1 .alert-heading").html("Job was successfully abandoned");
@@ -56,7 +56,7 @@ $(document).ready(function () {
         button.prop("disabled", true);
         const jobId = button.data("job");
         const track = button.data("track");
-        $.get("json?mode=select_playlist&job=" + encodeURIComponent(jobId) + "&track=" + encodeURIComponent(track), function (data) {
+        $.post("json?mode=select_playlist", {job: String(jobId), track: String(track)}, function (data) {
             if (data && data.success) {
                 refreshJobs();
             } else {
@@ -74,18 +74,20 @@ $(document).ready(function () {
  * @param    {Class} oldJob    Copy of old job
  */
 function updateProgress(job, oldJob) {
+    const pct = Number(job.progress_round) || 0;
+    const jid = escapeHtml(job.job_id);
     const subProgressBar = `<div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" 
-                             aria-valuenow="${job.progress_round}" aria-valuemin="0" aria-valuemax="100" 
-                             style="width: ${job.progress_round}%">
+                             aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" 
+                             style="width: ${pct}%">
                              <small class="justify-content-center d-flex position-absolute w-100" style="color: black; z-index: 2;">
-                             ${job.progress}%
+                             ${escapeHtml(job.progress)}%
                              </small></div></div>`;
-    const mainProgressBar = `<div id="jobId${job.job_id}_stage"><b>Stage: </b>${job.stage}</div>
-                             <div id="jobId${job.job_id}_progress" ><div class="progress">${subProgressBar}</div>
-                             <div id="jobId${job.job_id}_eta"><b>ETA: </b>${job.eta}</div>` +
+    const mainProgressBar = `<div id="jobId${jid}_stage"><b>Stage: </b>${escapeMultiline(job.stage)}</div>
+                             <div id="jobId${jid}_progress" ><div class="progress">${subProgressBar}</div>
+                             <div id="jobId${jid}_eta"><b>ETA: </b>${escapeHtml(job.eta)}</div>` +
         ((job.status === "transcoding" || job.status === "waiting_transcode")
-            ? `<div id="jobId${job.job_id}_cur_fps"><b>CUR FPS: </b>${job.cur_fps}</div>
-                             <div id="jobId${job.job_id}_avg_fps"><b>AVG FPS: </b>${job.avg_fps}</div>`
+            ? `<div id="jobId${jid}_cur_fps"><b>CUR FPS: </b>${escapeHtml(job.cur_fps)}</div>
+                             <div id="jobId${jid}_avg_fps"><b>AVG FPS: </b>${escapeHtml(job.avg_fps)}</div>`
             : "");
     const progressSection = $(`#jobId${job.job_id}_progress_section`);
     const stage = $(`#jobId${job.job_id}_stage`);
@@ -99,8 +101,8 @@ function updateProgress(job, oldJob) {
             if (job.progress_round !== oldJob.progress_round || job.progress !== oldJob.progress) {
                 let el = progressBarDiv[0].querySelector('.progress-bar');
                 if (el) {
-                    el.style.width = `${job.progress_round}%`;
-                    el.setAttribute('aria-valuenow', job.progress_round);
+                    el.style.width = `${pct}%`;
+                    el.setAttribute('aria-valuenow', pct);
                     let small = el.querySelector('small');
                     if (small) small.innerText = `${job.progress}%`;
                 } else {
@@ -168,7 +170,7 @@ function updateContents(item, _job, keyString, itemContents) {
     }
     const shown = (itemContents === undefined || itemContents === null ||
         itemContents === "None" || itemContents === "null") ? "" : String(itemContents);
-    const html = `<b>${keyString}: </b>${shown}`;
+    const html = `<b>${escapeHtml(keyString)}: </b>${escapeMultiline(shown)}`;
     if (item[0].innerHTML.replace(/\s+/g, " ").trim() !== html.replace(/\s+/g, " ").trim()) {
         item[0].innerHTML = html;
     }
@@ -381,7 +383,8 @@ function pushChildServers() {
         const childrenArr = children.split(",");
         $.each(childrenArr, function (_index, value) {
             activeServers.push(value);
-            childLinks.push(`<a target="_blank" href="${value}">${value}</a>`);
+            const href = safeUrl(value.trim(), "#");
+            childLinks.push(`<a target="_blank" rel="noopener" href="${escapeHtml(href)}">${escapeHtml(value)}</a>`);
         });
         childs.html(`Children: <br />${childLinks.join("<br />")}`);
     }

@@ -202,6 +202,27 @@ def serialize_model_value(value):
     return str(value)
 
 
+def lsdvd_disc_title(devpath):
+    """Disc title from ``lsdvd`` (no shell), or "" if it cannot be read.
+
+    Same result as ``lsdvd dev | grep 'Disc Title' | cut -d ' ' -f 3-``.
+    """
+    try:
+        result = subprocess.run(
+            ["lsdvd", str(devpath)], capture_output=True, timeout=120, check=False
+        )
+    except (OSError, subprocess.SubprocessError) as err:
+        logging.warning(f"lsdvd failed for {devpath}: {err}")
+        return ""
+    output = (result.stdout or b"").decode("utf-8", "replace")
+    titles = []
+    for line in output.splitlines():
+        if "Disc Title" in line:
+            parts = line.split(" ", 2)
+            titles.append(parts[2] if len(parts) > 2 else "")
+    return "\n".join(titles).strip()
+
+
 def persist_job_session():
     """Commit eject/drive release so the UI and the next udev job see it."""
     try:
@@ -286,9 +307,7 @@ class Job(db.Model):
 
         if self.disctype == "dvd" and not self.label:
             logging.info("No disk label Available. Trying lsdvd")
-            command = f"lsdvd {devpath} | grep 'Disc Title' | cut -d ' ' -f 3-"
-            lsdvdlbl = str(subprocess.check_output(command, shell=True).strip(), 'utf-8')
-            self.label = lsdvdlbl
+            self.label = lsdvd_disc_title(devpath)
 
     def __str__(self):
         """Returns a string of the object"""
@@ -482,6 +501,8 @@ class Job(db.Model):
 
     @property
     def run_time(self):
+        if self.start_time is None:
+            return 0
         return abs(dt.now() - self.start_time).total_seconds()
 
     @property

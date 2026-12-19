@@ -22,7 +22,7 @@ function switchDelete() {
 
 function processFailedReturn(data) {
     $("#errorMessage").remove();
-    $("#message3").removeClass("d-none").append(`<div id="errorMessage"><hr>Error: ${data.Error || data.error}</div>`);
+    $("#message3").removeClass("d-none").append(`<div id="errorMessage"><hr>Error: ${escapeHtml(data.Error || data.error)}</div>`);
     $(MODEL_ID).modal("hide");
     setTimeout(function () {
         $("#message3").addClass("d-none");
@@ -34,25 +34,27 @@ function jobRowHtml(job) {
     const cover = (typeof jobCoverHtml === "function")
         ? jobCoverHtml(job)
         : "";
-    const logfile = job.logfile || "";
+    const logfile = encodeURIComponent(job.logfile || "");
     const logs = logfile
-        ? `<span class="log-action-links"><a href="logs?logfile=${logfile}&mode=full">Full</a>
-           <a href="logs?logfile=${logfile}&mode=armcat">ARM</a>
-           <a href="logs?logfile=${logfile}&mode=tail">Live</a>
-           <a href="logreader?logfile=${logfile}&mode=download">Download</a></span>`
+        ? `<span class="log-action-links"><a href="logs?logfile=${logfile}&amp;mode=full">Full</a>
+           <a href="logs?logfile=${logfile}&amp;mode=armcat">ARM</a>
+           <a href="logs?logfile=${logfile}&amp;mode=tail">Live</a>
+           <a href="logreader?logfile=${logfile}&amp;mode=download">Download</a></span>`
         : "—";
     const badge = (typeof statusBadgeHtml === "function")
         ? statusBadgeHtml("status" + job.job_id, job.status, job)
-        : (job.status || "");
-    return `<tr id="job-row-${job.job_id}">
-        <th scope="row" class="job-history-title"><a href="jobdetail?job_id=${job.job_id}">${cover}<span>${title}</span></a></th>
-        <td data-label="Started">${job.start_time || ""}</td>
-        <td data-label="Duration">${job.job_length || ""}</td>
+        : escapeHtml(job.status || "");
+    const jid = escapeHtml(job.job_id);
+    const jidUrl = encodeURIComponent(job.job_id);
+    return `<tr id="job-row-${jid}">
+        <th scope="row" class="job-history-title"><a href="jobdetail?job_id=${jidUrl}">${cover}<span>${escapeHtml(title)}</span></a></th>
+        <td data-label="Started">${escapeHtml(job.start_time || "")}</td>
+        <td data-label="Duration">${escapeHtml(job.job_length || "")}</td>
         <td data-label="Status">${badge}</td>
         <td class="log-actions" data-label="Log">${logs}</td>
         <td class="job-row-actions" data-label="Actions"><button type="button" class="btn btn-sm btn-primary job-actions" data-toggle="modal"
-            data-target="#exampleModal" data-type="delete" data-jobid="${job.job_id}"
-            data-href="json?job=${job.job_id}&mode=delete">Delete</button></td>
+            data-target="#exampleModal" data-type="delete" data-jobid="${jid}"
+            data-href="json?job=${jidUrl}&amp;mode=delete">Delete</button></td>
     </tr>`;
 }
 
@@ -127,9 +129,12 @@ $(document).ready(function () {
     });
     $("#save-yes").on("click", function () {
         if (hrrref !== "") {
-            $.get(hrrref, function (data) {
+            /* delete changes data: POST (CSRF header added by ajaxSetup in head.html) */
+            $.post(hrrref, function (data) {
                 proccessReturn(data);
-            }, "json");
+            }, "json").fail(function (xhr) {
+                processFailedReturn(xhr.responseJSON || {error: "Request failed"});
+            });
         }
     });
 });

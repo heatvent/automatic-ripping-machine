@@ -5,6 +5,7 @@ Class definition
 import os
 import sys
 import re
+import shlex
 import getpass  # noqa E402
 import logging  # noqa: E402
 import sqlite3
@@ -47,9 +48,11 @@ class ARMInfo:
         Function to get the current arm git version
         """
         branch_len = 10
-        cmd = f"cd {self.install_path} && git branch && git log -1"
-        git_output = ProcessHandler.arm_subprocess(cmd, True)
-        git_regex = r"\*\s(\S+)\n(?:\s*\S*\n){1,10}(?:commit )([a-z\d]{5,7})"
+        cmd = f"cd {shlex.quote(str(self.install_path))} && git branch && git log -1"
+        git_output = ProcessHandler.arm_subprocess(cmd, True) or ""
+        if isinstance(git_output, bytes):
+            git_output = git_output.decode("utf-8", "replace")
+        git_regex = r"\*\s(\S+)\n(?:\s*\S*\n){0,10}(?:commit )([a-z\d]{5,7})"
         git_match = re.search(git_regex, git_output)
 
         if git_match:

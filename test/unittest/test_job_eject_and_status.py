@@ -187,17 +187,27 @@ class TestFormatJobErrors(unittest.TestCase):
 
 
 class TestShouldWaitForManual(unittest.TestCase):
-    def test_auto_drive_skips_wait(self):
+    def test_auto_drive_waits_too(self):
         job = SimpleNamespace(
             config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
             manual_mode=False,
+            title_manual=None,
         )
-        self.assertFalse(should_wait_for_manual(job))
+        self.assertTrue(should_wait_for_manual(job))
 
     def test_manual_drive_waits(self):
         job = SimpleNamespace(
             config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
             manual_mode=True,
+            title_manual=None,
+        )
+        self.assertTrue(should_wait_for_manual(job))
+
+    def test_music_cd_waits(self):
+        job = SimpleNamespace(
+            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
+            disctype="music",
+            title_manual=None,
         )
         self.assertTrue(should_wait_for_manual(job))
 
@@ -205,6 +215,21 @@ class TestShouldWaitForManual(unittest.TestCase):
         job = SimpleNamespace(
             config=SimpleNamespace(MANUAL_WAIT=False, MANUAL_WAIT_TIME=60),
             manual_mode=True,
+            title_manual=None,
+        )
+        self.assertFalse(should_wait_for_manual(job))
+
+    def test_title_already_picked_skips(self):
+        job = SimpleNamespace(
+            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
+            title_manual="Piano Man",
+        )
+        self.assertFalse(should_wait_for_manual(job))
+
+    def test_zero_wait_time_skips(self):
+        job = SimpleNamespace(
+            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=0),
+            title_manual=None,
         )
         self.assertFalse(should_wait_for_manual(job))
 
@@ -342,9 +367,16 @@ class TestCleanForFilename(unittest.TestCase):
 
 class TestAbcdeRipCommand(unittest.TestCase):
     def test_forces_noninteractive(self):
-        cmd = abcde_rip_command("/dev/sr0", "album.log", "/home/arm/logs")
-        self.assertIn("abcde -N -d \"/dev/sr0\"", cmd)
-        self.assertIn("/home/arm/logs/album.log", cmd)
+        cmd = abcde_rip_command("/dev/sr0")
+        self.assertEqual(cmd[:4], ["abcde", "-N", "-d", "/dev/sr0"])
+
+    def test_config_is_one_argument(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = os.path.join(tmp, "my conf; rm -rf x.conf")
+            open(conf, "w").close()
+            cmd = abcde_rip_command("/dev/sr0", conf)
+        self.assertEqual(cmd[-2:], ["-c", conf])
 
 
 class TestAbcdeAlbumNames(unittest.TestCase):
@@ -428,10 +460,43 @@ class TestAbcdeWorkDirs(unittest.TestCase):
                 return os.path.basename(str(path)) == "abcde.deadbeef"
 
             with patch("arm.ripper.utils.abcde_workdir_in_use", side_effect=_busy):
-                removed = clear_abcde_work_dirs(tmp)
+                removed = clear_abcde_work_dirs(tmp, disc_ids=["a00a3c0a", "DEADBEEF"])
             self.assertEqual(removed, [stale])
             self.assertFalse(os.path.isdir(stale))
             self.assertTrue(os.path.isdir(busy))
+
+    def test_clear_only_touches_this_disc(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = os.path.join(tmp, "abcde.a00a3c0a")
+            other = os.path.join(tmp, "abcde.11223344")
+            os.makedirs(mine)
+            os.makedirs(other)
+            with patch("arm.ripper.utils.abcde_workdir_in_use", return_value=False):
+                removed = clear_abcde_work_dirs(tmp, disc_ids=["a00a3c0a"])
+            self.assertEqual(removed, [mine])
+            self.assertTrue(os.path.isdir(other))
+
+    def test_clear_without_disc_id_removes_nothing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            stale = os.path.join(tmp, "abcde.a00a3c0a")
+            os.makedirs(stale)
+            with patch("arm.ripper.utils.abcde_workdir_in_use", return_value=False):
+                self.assertEqual(clear_abcde_work_dirs(tmp), [])
+                self.assertEqual(clear_abcde_work_dirs(tmp, disc_ids=[]), [])
+            self.assertTrue(os.path.isdir(stale))
+
+    def test_clear_reads_disc_id_from_job(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            stale = os.path.join(tmp, "abcde.a00a3c0a")
+            os.makedirs(stale)
+            job = SimpleNamespace(devpath="/dev/sr0")
+            with patch("arm.ripper.utils.abcde_disc_ids", return_value=["a00a3c0a"]), \
+                    patch("arm.ripper.utils.abcde_workdir_in_use", return_value=False):
+                removed = clear_abcde_work_dirs(tmp, job=job)
+            self.assertEqual(removed, [stale])
 
     @patch("arm.ripper.utils.psutil.process_iter")
     def test_stop_stray_kills_orphaned_abcde_on_same_drive(self, mock_iter):

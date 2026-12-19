@@ -113,6 +113,10 @@ def main():
     """main disc processing function"""
     logging.info("Starting Disc identification")
     identify.identify(job)
+    if job.disctype == "music" and music_brainz.needs_identification(job):
+        # The first lookup (during log setup) failed or was busy: retry with
+        # back-off before the manual wait so the UI shows the album.
+        music_brainz.identify_with_retry(job)
 
     # Check db for entries matching the crc and successful
     have_dupes = utils.job_dupe_check(job)
@@ -132,9 +136,9 @@ def main():
 
     # Type: Music
     elif job.disctype == "music":
-        # Identify once; logfile setup may already have queried MusicBrainz.
-        if not job.hasnicetitle and not job.title:
-            music_brainz.main(job)
+        # A release picked during the manual wait replaces the automatic
+        # identification (artist, album and track names).
+        music_brainz.apply_manual_pick(job)
         if utils.rip_music(job, log_file):
             # abcde is done with the disc; free the tray before notify/Emby work.
             job.eject()
@@ -267,6 +271,8 @@ def setup():
 
 if __name__ == "__main__":
     job = None
+    final_status = None
+    final_errors = None
     try:
         setup()
         main()
@@ -277,36 +283,40 @@ if __name__ == "__main__":
             or not isinstance(error, utils.RipperException)
         )
         logging.critical(error, exc_info=(error if print_stacktrace else None),)
-
-        if job:
-            utils.notify(
-                job,
-                constants.NOTIFY_TITLE,
-                f"ARM encountered a fatal error processing {job.title}. "
-                f"Check the logs for more details. {error}"
-            )
-            job.status = JobState.FAILURE.value
-            job.errors = str(error)
-        else:
-            utils.notify(
-                None,
-                constants.NOTIFY_TITLE,
-                f"ARM encountered a fatal error during job setup. "
-                f"Check the logs for more details. {error}"
-            )
+        final_status = JobState.FAILURE.value
+        final_errors = str(error)
+        try:
+            if job:
+                title = None
+                try:
+                    title = job.title
+                except Exception:  # noqa: BLE001
+                    pass
+                utils.notify(
+                    job,
+                    constants.NOTIFY_TITLE,
+                    f"ARM encountered a fatal error processing {title}. "
+                    f"Check the logs for more details. {error}"
+                )
+            else:
+                utils.notify(
+                    None,
+                    constants.NOTIFY_TITLE,
+                    f"ARM encountered a fatal error during job setup. "
+                    f"Check the logs for more details. {error}"
+                )
+        except Exception as notify_error:  # noqa: BLE001
+            logging.error(f"Could not send the failure notification: {notify_error}")
         # Possibly add cleanup section here for failed job files
     else:
-        if job and not job_has_terminal_status(job.status):
-            job.status = JobState.SUCCESS.value
+        if job:
+            try:
+                status = job.status
+            except Exception:  # noqa: BLE001
+                status = None
+            final_status = status if job_has_terminal_status(status) else JobState.SUCCESS.value
     finally:
         if job:
-            job.eject()  # each job stores its eject status, so it is safe to call.
-            job.stop_time = datetime.datetime.now()
-            if job.start_time:
-                job_length = job.stop_time - job.start_time
-                minutes, seconds = divmod(job_length.seconds + job_length.days * 86400, 60)
-                hours, minutes = divmod(minutes, 60)
-                job.job_length = f'{hours:d}:{minutes:02d}:{seconds:02d}'
-            else:
-                job.job_length = "0:00:00"
-            db.session.commit()
+            # Retries each step on its own and never raises: the job always
+            # ends as success/fail and its drive is released.
+            utils.finalize_job(job, final_status or JobState.FAILURE.value, errors=final_errors)

@@ -107,22 +107,26 @@
                                                     Update
                                                 </button>
                                                 {% if drive.mount %}
-                                                <a href="drive/open/{{ drive.drive_id }}" class="btn btn-secondary btn-sm text-nowrap">
+                                                <button type="submit" formaction="/drive/open/{{ drive.drive_id }}" formmethod="post" formnovalidate
+                                                        class="btn btn-secondary btn-sm text-nowrap">
                                                     Open
-                                                </a>
-                                                <a href="drive/close/{{ drive.drive_id }}" class="btn btn-secondary btn-sm text-nowrap">
+                                                </button>
+                                                <button type="submit" formaction="/drive/close/{{ drive.drive_id }}" formmethod="post" formnovalidate
+                                                        class="btn btn-secondary btn-sm text-nowrap">
                                                     Close
-                                                </a>
+                                                </button>
                                                 {% else %}
                                                 <button type="button" class="btn btn-secondary btn-sm text-nowrap" disabled title="Drive has no mount path">Open</button>
                                                 <button type="button" class="btn btn-secondary btn-sm text-nowrap" disabled title="Drive has no mount path">Close</button>
                                                 {% endif %}
-                                                <a href="drive/manual/{{ drive.drive_id }}" class="btn btn-secondary btn-sm text-nowrap">
+                                                <button type="submit" formaction="/drive/manual/{{ drive.drive_id }}" formmethod="post" formnovalidate
+                                                        class="btn btn-secondary btn-sm text-nowrap">
                                                     Manual
-                                                </a>
-                                                <a href="drive/remove/{{ drive.drive_id }}" class="btn btn-outline-danger btn-sm text-nowrap">
+                                                </button>
+                                                <button type="submit" formaction="/drive/remove/{{ drive.drive_id }}" formmethod="post" formnovalidate
+                                                        class="btn btn-outline-danger btn-sm text-nowrap">
                                                     Remove
-                                                </a>
+                                                </button>
                                             </div>
                                     </div>
                                 </form>
@@ -134,7 +138,8 @@
                 </div>
             {% endif %}
         <div class="drive-scan">
-            <form action="systemdrivescan" method="get">
+            <form action="/systemdrivescan" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-secondary">Scan for Drives</button>
             </form>
             <p><i><u>Note:</u> Ripping does not require drives to be listed in the UI here. However, if a drive does not show up, there may be an issue with the docker container settings.</i></p>

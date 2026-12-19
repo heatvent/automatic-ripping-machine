@@ -161,20 +161,28 @@ _ASSIGN_RE = re.compile(
 def strip_abcde_value(value):
     text = (value or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
-        return text[1:-1]
+        inner = text[1:-1]
+        if text[0] == "'":
+            inner = inner.replace("'\\''", "'")
+        return inner
     return text
+
+
+_FORBIDDEN_CHARS = ("\r", "\n", "\x00")
+_LIST_RE = re.compile(r"^[a-z0-9,]+$")
 
 
 def format_abcde_value(value):
+    """Shell-quote a value for abcde.conf (always single quotes).
+
+    abcde.conf is sourced by bash, so a value must never end the quoting.
+    ' becomes '\'' and line breaks / NUL are refused.
+    """
     text = "" if value is None else str(value)
-    if text == "":
-        return '""'
-    if any(ch in text for ch in (' ', '$', "'", '"', '{', '}')) and not (
-        len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"')
-    ):
-        escaped = text.replace("'", r"'\''")
-        return f"'{escaped}'"
-    return text
+    if any(ch in text for ch in _FORBIDDEN_CHARS):
+        raise ValueError("abcde values cannot contain line breaks or NUL")
+    escaped = text.replace("'", "'\\''")
+    return f"'{escaped}'"
 
 
 def parse_abcde_values(conf_text):
@@ -226,6 +234,7 @@ def abcde_groups_for_ui(conf_text):
 def apply_abcde_updates(conf_text, form_data):
     """Write curated keys into abcde.conf, preserving comments and other lines."""
     wanted = {}
+    current, active_keys = parse_abcde_values(conf_text)
     for spec in ABCDE_FIELDS:
         key = spec["key"]
         if key not in form_data:
@@ -233,6 +242,9 @@ def apply_abcde_updates(conf_text, form_data):
         value = "" if form_data.get(key) is None else str(form_data.get(key)).strip()
         if spec["kind"] == "yn":
             value = normalize_abcde_yn(value)
+        if key in active_keys and current.get(key) == value:
+            # unchanged: leave the existing line (and its quoting) alone
+            continue
         wanted[key] = value
 
     lines = (conf_text or "").splitlines()
@@ -268,15 +280,20 @@ def validate_abcde_form(form_data):
             continue
         value = "" if form_data.get(key) is None else str(form_data.get(key)).strip()
         kind = spec["kind"]
+        if any(ch in value for ch in _FORBIDDEN_CHARS):
+            errors[key] = "Line breaks are not allowed."
+            continue
+        if key in ("ACTIONS", "OUTPUTTYPE") and not _LIST_RE.match(value):
+            errors[key] = "Use lower-case words separated by commas, e.g. flac,mp3."
+            continue
         if kind == "yn":
             if value.lower() not in ("y", "n", "yes", "no", "true", "false"):
                 errors[key] = "Choose Yes or No."
         elif kind == "int":
-            try:
-                number = int(value)
-            except ValueError:
+            if not re.fullmatch(r"[0-9]{1,6}", value):
                 errors[key] = "Must be a whole number."
                 continue
+            number = int(value)
             minimum = spec.get("minimum")
             maximum = spec.get("maximum")
             if minimum is not None and number < minimum:

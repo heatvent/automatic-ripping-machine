@@ -6,6 +6,7 @@ Old /notificationview URLs redirect here.
 import platform
 import importlib
 import re
+import shlex
 import subprocess
 from datetime import datetime
 import os
@@ -22,7 +23,7 @@ from flask import render_template, request, flash, \
 import arm.ui.utils as ui_utils
 from arm.config.path_health import media_path_health
 from arm.ripper.ProcessHandler import arm_subprocess
-from arm.ui import app, db
+from arm.ui import app, db, security
 from arm.models.job import Job, status_label
 from arm.models.system_drives import SystemDrives
 from arm.models.system_info import SystemInfo
@@ -74,7 +75,7 @@ def redirect_to_settings_tab(tab="drives"):
 
 def _drive_action_redirect():
     """Stay on Home when tray actions are started from there."""
-    next_page = (request.args.get("next") or "").strip()
+    next_page = (request.values.get("next") or "").strip()
     if next_page in {"/", "/index", "/index.html"}:
         return redirect(url_for("home"))
     return redirect_to_settings_tab()
@@ -95,6 +96,7 @@ def _first_form_errors(form):
 
 
 route_settings.add_app_template_filter(mask_last, name='mask_last')
+route_settings.add_app_template_filter(security.mask_secret, name='mask_secret')
 route_settings.add_app_template_filter(yaml_is_true, name='as_bool')
 route_settings.add_app_template_global(setting_label, name='setting_label')
 route_settings.add_app_template_global(format_setting_help, name='format_setting_help')
@@ -109,7 +111,7 @@ def redacted_config(settings):
     redacted = dict(settings)
     for key, value in redacted.items():
         if value and is_secret_setting_key(key):
-            redacted[key] = mask_last(str(value))
+            redacted[key] = security.mask_secret(value)
     return redacted
 
 
@@ -252,17 +254,26 @@ def check_hw_transcode_support():
     if cached is not None and (now - _HW_TRANSCODE_CACHE["ts"]) < _HW_TRANSCODE_CACHE_TTL:
         return cached
 
-    cmd = f"nice {cfg.arm_config['HANDBRAKE_CLI']}"
-
-    app.logger.debug(f"Sending command: {cmd}")
+    handbrake = str(cfg.arm_config.get('HANDBRAKE_CLI') or "")
     hw_support_status = {
         "nvidia": False,
         "intel": False,
         "amd": False,
         "skipped": False,
     }
+    if security.command_setting_error(handbrake) is not None:
+        app.logger.warning("HANDBRAKE_CLI is not a plain program name or path; skipping hardware probe")
+        _HW_TRANSCODE_CACHE["status"] = hw_support_status
+        _HW_TRANSCODE_CACHE["ts"] = now
+        return hw_support_status
     try:
-        hand_brake_output = arm_subprocess(f"{cmd}", shell=True, check=True)
+        cmd = ["nice"] + shlex.split(handbrake)
+    except ValueError:
+        cmd = ["nice", handbrake]
+
+    app.logger.debug(f"Sending command: {cmd}")
+    try:
+        hand_brake_output = arm_subprocess(cmd, check=True)
 
         # NVENC
         if re.search(r'nvenc: version ([0-9\\.]+) is available', str(hand_brake_output)):
@@ -278,11 +289,36 @@ def check_hw_transcode_support():
             hw_support_status["amd"] = True
         app.logger.info("Handbrake call successful")
         app.logger.debug(hand_brake_output)
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, OSError):
         pass
     _HW_TRANSCODE_CACHE["status"] = hw_support_status
     _HW_TRANSCODE_CACHE["ts"] = now
     return hw_support_status
+
+
+def validate_program_settings(form_data):
+    """Check settings that name programs/scripts or config files.
+
+    Only values that differ from arm.yaml are checked, so an existing
+    setting never blocks saving unrelated changes.
+    """
+    errors = {}
+    for key, raw in form_data.items():
+        value = "" if raw is None else str(raw).strip()
+        current = "" if cfg.arm_config.get(key) is None else str(cfg.arm_config.get(key)).strip()
+        if value == current:
+            continue
+        if key in security.COMMAND_SETTING_KEYS:
+            error = security.command_setting_error(value)
+        elif key in security.SCRIPT_SETTING_KEYS:
+            error = security.script_setting_error(value)
+        elif key == "ABCDE_CONFIG_FILE":
+            error = security.abcde_path_error(value, cfg.arm_config_path)
+        else:
+            error = None
+        if error:
+            errors[key] = error
+    return errors
 
 
 @route_settings.route('/save_settings', methods=['POST'])
@@ -303,6 +339,7 @@ def save_settings():
     form = SettingsForm()
     if form.validate_on_submit():
         errors = validate_ripper_form(request.form.to_dict(), cfg.arm_config)
+        errors.update(validate_program_settings(request.form.to_dict()))
         if errors:
             return {
                 'success': False,
@@ -313,9 +350,7 @@ def save_settings():
         arm_cfg = ui_utils.build_arm_cfg(request.form.to_dict(), comments)
         # Save updated arm.yaml
         try:
-            with open(cfg.arm_config_path, "w") as settings_file:
-                settings_file.write(arm_cfg)
-                settings_file.close()
+            ui_utils.write_arm_yaml(arm_cfg)
             success = True
             importlib.reload(cfg)
             # Set the ARM Log level to the config
@@ -334,6 +369,8 @@ def save_settings():
             )
             if restart_needed:
                 app.config['LOGIN_DISABLED'] = cfg.arm_config['DISABLE_LOGIN']
+        except ValueError as e:
+            app.logger.error(f"Refusing to write an invalid {cfg.arm_config_path}: {e}")
         except OSError as e:
             # arm.yaml is read-only
             app.logger.error(f"{cfg.arm_config_path} is read-only", exc_info=e)
@@ -491,7 +528,11 @@ def _save_cd_yaml_fields(form_data):
         if not new_path:
             errors["ABCDE_CONFIG_FILE"] = "Enter a file path."
         elif new_path != str(cfg.arm_config.get("ABCDE_CONFIG_FILE") or ""):
-            updates["ABCDE_CONFIG_FILE"] = new_path
+            path_error = security.abcde_path_error(new_path, cfg.arm_config_path)
+            if path_error:
+                errors["ABCDE_CONFIG_FILE"] = path_error
+            else:
+                updates["ABCDE_CONFIG_FILE"] = new_path
     current_audio = str(cfg.arm_config.get("GET_AUDIO_TITLE") or "")
     if current_audio != "musicbrainz":
         updates["GET_AUDIO_TITLE"] = "musicbrainz"
@@ -500,10 +541,9 @@ def _save_cd_yaml_fields(form_data):
     comments = ui_utils.generate_comments()
     try:
         arm_cfg = ui_utils.build_arm_cfg(updates, comments)
-        with open(cfg.arm_config_path, "w") as settings_file:
-            settings_file.write(arm_cfg)
+        ui_utils.write_arm_yaml(arm_cfg)
         importlib.reload(cfg)
-    except OSError:
+    except (OSError, ValueError):
         message = "arm.yaml is read-only."
         if "ABCDE_CONFIG_FILE" in updates:
             errors["ABCDE_CONFIG_FILE"] = message
@@ -542,12 +582,17 @@ def save_abcde():
                 'errors': errors,
                 'form': 'cd ripper settings',
             }
+        path_error = security.abcde_path_error(cfg.abcde_config_path, cfg.arm_config_path)
+        if path_error:
+            return {
+                'success': False,
+                'errors': {'ABCDE_CONFIG_FILE': path_error},
+                'form': 'cd ripper settings',
+            }
         app.logger.debug(f"routes.save_abcde: Saving new abcde.conf: {cfg.abcde_config_path}")
         abcde_cfg_str = apply_abcde_updates(cfg.abcde_config, request.form)
         try:
-            with open(cfg.abcde_config_path, "w") as abcde_file:
-                abcde_file.write(abcde_cfg_str)
-                abcde_file.close()
+            ui_utils.atomic_write_text(cfg.abcde_config_path, abcde_cfg_str)
             success = True
             cfg.abcde_config = abcde_cfg_str
         except OSError as e:
@@ -579,17 +624,17 @@ def save_apprise_cfg():
         # Build the new arm.yaml with updated values from the user
         apprise_cfg = ui_utils.build_apprise_cfg(request.form.to_dict())
         try:
-            with open(cfg.apprise_config_path, "w") as settings_file:
-                settings_file.write(apprise_cfg)
-                settings_file.close()
+            ui_utils.write_apprise_yaml(apprise_cfg)
             success = True
             importlib.reload(cfg)
+        except ValueError as e:
+            app.logger.error(f"Refusing to write an invalid {cfg.apprise_config_path}: {e}")
         except OSError as e:
             app.logger.error(f"{cfg.apprise_config_path} is read-only", exc_info=e)
     # If we get to here there was no post data
     apprise_out = cfg.apprise_config
     if isinstance(apprise_out, dict):
-        apprise_out = {k: mask_last(str(v)) if v else v for k, v in apprise_out.items()}
+        apprise_out = {k: security.mask_secret(v) if v else v for k, v in apprise_out.items()}
     return {'success': success, 'settings': apprise_out, 'form': 'Apprise config'}
 
 
@@ -622,11 +667,12 @@ def server_info():
         return redirect_to_settings_tab()
 
 
-@route_settings.route('/systemdrivescan')
+@route_settings.route('/systemdrivescan', methods=['POST'])
+@login_required
 def system_drive_scan():
     """
     Page - systemdrivescan
-    Method - GET
+    Method - POST
     Overview - Scan for the system drives and update the database.
     """
     # Update to scan for changes to the ripper system
@@ -635,21 +681,21 @@ def system_drive_scan():
     return redirect_to_settings_tab()
 
 
-@route_settings.route('/drive/eject/<eject_id>')
+@route_settings.route('/drive/eject/<eject_id>', methods=['POST'])
 @login_required
 def drive_eject(eject_id):
     """Toggle tray for the drive icon; Open/Close buttons use explicit routes."""
     return _drive_tray_action(eject_id, "toggle")
 
 
-@route_settings.route('/drive/open/<drive_id>')
+@route_settings.route('/drive/open/<drive_id>', methods=['POST'])
 @login_required
 def drive_open(drive_id):
     """Open the optical drive tray."""
     return _drive_tray_action(drive_id, "eject")
 
 
-@route_settings.route('/drive/close/<drive_id>')
+@route_settings.route('/drive/close/<drive_id>', methods=['POST'])
 @login_required
 def drive_close(drive_id):
     """Close the optical drive tray."""
@@ -674,7 +720,7 @@ def _drive_tray_action(drive_id, method):
     return _drive_action_redirect()
 
 
-@route_settings.route('/drive/remove/<remove_id>')
+@route_settings.route('/drive/remove/<remove_id>', methods=['POST'])
 @login_required
 def drive_remove(remove_id):
     """
@@ -693,7 +739,7 @@ def drive_remove(remove_id):
     return redirect_to_settings_tab()
 
 
-@route_settings.route('/drive/manual/<manual_id>')
+@route_settings.route('/drive/manual/<manual_id>', methods=['POST'])
 @login_required
 def drive_manual(manual_id):
     """
@@ -701,17 +747,23 @@ def drive_manual(manual_id):
     """
 
     drive = SystemDrives.query.filter_by(drive_id=manual_id).first()
-    dev_path = drive.mount.lstrip('/dev/')
+    if drive is None or not drive.mount:
+        flash("Cannot find that drive.", "danger")
+        return redirect_to_settings_tab()
+    dev_path = str(drive.mount).removeprefix('/dev/')
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", dev_path):
+        flash("That drive has an unexpected device name.", "danger")
+        return redirect_to_settings_tab()
 
-    cmd = os.path.join(
-        cfg.arm_config["INSTALLPATH"],
-        f"scripts/docker/docker_arm_wrapper.sh {dev_path}",
-    )
+    cmd = [
+        os.path.join(cfg.arm_config["INSTALLPATH"], "scripts/docker/docker_arm_wrapper.sh"),
+        dev_path,
+    ]
     app.logger.debug(f"Running command[{cmd}]")
 
     # Manually start ARM if the udev rules are not working for some reason
     try:
-        manual_process = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        manual_process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         stdout, stderr = manual_process.communicate()
 
         if manual_process.returncode != 0:
@@ -721,23 +773,24 @@ def drive_manual(manual_id):
         status = "success"
         app.logger.debug(stdout)
 
-    except subprocess.CalledProcessError as e:
+    except (subprocess.CalledProcessError, OSError) as e:
         message = f"Failed to start a job on Drive: '{drive.name}' See logs for info"
         status = "danger"
         app.logger.error(message)
         app.logger.error(f"error: {e}")
-        app.logger.error(f"stdout: {e.output}")
-        app.logger.error(f"stderr: {e.stderr}")
+        app.logger.error(f"stdout: {getattr(e, 'output', '')}")
+        app.logger.error(f"stderr: {getattr(e, 'stderr', '')}")
 
     flash(message, status)
     return redirect_to_settings_tab()
 
 
-@route_settings.route('/testapprise')
+@route_settings.route('/testapprise', methods=['POST'])
+@login_required
 def testapprise():
     """
     Page - testapprise
-    Method - GET
+    Method - POST
     Overview - Send a test notification to Apprise.
     """
     # Send a sample notification
@@ -749,7 +802,8 @@ def testapprise():
     return redirect_to_settings_tab("notifications")
 
 
-@route_settings.route('/updatesysinfo')
+@route_settings.route('/updatesysinfo', methods=['POST'])
+@login_required
 def update_sysinfo():
     """
     Update system information

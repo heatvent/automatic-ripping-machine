@@ -9,6 +9,7 @@
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}?v={{ arm_version|default('1') }}" crossorigin="use-credentials"/>
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}?v={{ arm_version|default('1') }}"/>
     <meta name="theme-color" content="#121212">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500;600;700;800&family=TASA+Orbiter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -35,6 +36,40 @@
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='img/favicon-32x32.png') }}?v={{ arm_version|default('1') }}">
     <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='img/favicon-16x16.png') }}?v={{ arm_version|default('1') }}">
     <link rel="shortcut icon" href="{{ url_for('static', filename='img/favicon.ico') }}?v={{ arm_version|default('1') }}">
+
+    <!-- CSRF: send the token on every same-origin POST (jQuery and armPost) -->
+    <script type="application/javascript">
+        (function () {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            const token = meta ? meta.getAttribute("content") : "";
+            window.armCsrfToken = token;
+            if (window.jQuery) {
+                jQuery.ajaxSetup({
+                    beforeSend: function (xhr, settings) {
+                        const method = String(settings.type || "GET").toUpperCase();
+                        if (!this.crossDomain && ["GET", "HEAD", "OPTIONS", "TRACE"].indexOf(method) === -1) {
+                            xhr.setRequestHeader("X-CSRFToken", token);
+                        }
+                    }
+                });
+            }
+            /* POST url (same origin) with optional form fields; resolves to the parsed JSON. */
+            window.armPost = function (url, data) {
+                const body = new URLSearchParams();
+                Object.keys(data || {}).forEach(function (key) {
+                    body.append(key, data[key]);
+                });
+                return fetch(url, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: {"X-CSRFToken": token, "Content-Type": "application/x-www-form-urlencoded"},
+                    body: body
+                }).then(function (response) {
+                    return response.json();
+                });
+            };
+        }());
+    </script>
 
     <!-- Highlight Active Tab -->
     <script type="application/javascript">

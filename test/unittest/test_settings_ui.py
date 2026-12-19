@@ -318,11 +318,11 @@ MAXPROCS=2
         })
         self.assertIn("# keep this comment", updated)
         self.assertIn("mungealbumname() {", updated)
-        self.assertIn("CDDBMETHOD=cddb", updated)
+        self.assertIn("CDDBMETHOD='cddb'", updated)
         self.assertNotIn("CDDBMETHOD=musicbrainz", updated)
-        self.assertIn("PADTRACKS=y", updated)
-        self.assertIn("MAXPROCS=4", updated)
-        self.assertIn("OUTPUTTYPE=flac,mp3", updated)
+        self.assertIn("PADTRACKS='y'", updated)
+        self.assertIn("MAXPROCS='4'", updated)
+        self.assertIn("OUTPUTTYPE='flac,mp3'", updated)
 
     def test_validate_abcde_form(self):
         errors = validate_abcde_form({

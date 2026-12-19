@@ -19,7 +19,11 @@ PROCESS_COMPLETE = "FFMPEG processing complete"
 def _ensure_output_dir(path, mode=0o777):
     """Create path and set permissions without a shell."""
     os.makedirs(path, exist_ok=True)
-    os.chmod(path, mode)
+    try:
+        os.chmod(path, mode)
+    except OSError as error:
+        # vmhgfs/SMB shares may refuse chmod; the folder is still usable.
+        logging.debug(f"Could not chmod {path}: {error}")
     for root, dirs, files in os.walk(path):
         for name in dirs + files:
             try:

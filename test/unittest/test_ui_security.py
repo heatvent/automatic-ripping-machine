@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -99,17 +100,22 @@ class TestDefaultPassword(unittest.TestCase):
 
 
 class TestRestartUi(unittest.TestCase):
+    @patch("arm.ui.json_api.os.kill")
     @patch("arm.ui.json_api.threading.Thread")
-    @patch("arm.ui.json_api.subprocess.check_output")
-    def test_restart_does_not_pkill(self, mock_check_output, mock_thread):
+    def test_restart_does_not_pkill(self, mock_thread, mock_kill):
         mock_thread.return_value = MagicMock()
         from arm.ui.json_api import restart_ui
 
         result = restart_ui()
 
         self.assertTrue(result["success"])
-        mock_check_output.assert_not_called()
         mock_thread.assert_called_once()
+        # Only this UI process is signalled (from the thread), never other processes.
+        mock_kill.assert_not_called()
+        target = mock_thread.call_args.kwargs["target"]
+        with patch("arm.ui.json_api.sleep"):
+            target()
+        mock_kill.assert_called_once_with(os.getpid(), unittest.mock.ANY)
 
 
 class TestSettingTypes(unittest.TestCase):

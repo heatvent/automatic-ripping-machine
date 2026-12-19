@@ -1,6 +1,7 @@
 """Maintenance tab helpers: job stats, bulk deletes, backup/restore."""
 import logging
 import os
+import shutil
 import sqlite3
 
 from sqlalchemy import or_, text
@@ -8,7 +9,7 @@ from sqlalchemy import or_, text
 from arm.models.config import Config
 from arm.models.job import JOB_STATUS_FINISHED, Job, JobState
 from arm.models.track import Track
-from arm.ui import db
+from arm.ui import db, security
 from arm.ui.settings import DriveUtils as drive_utils
 from arm.ui.settings.backup_zip import (
     BackupError,
@@ -127,10 +128,84 @@ def _checkpoint_and_close(dbfile):
     db.engine.dispose()
 
 
+def _validate_yaml_member(path, label, require_mapping=True):
+    import yaml
+    try:
+        with open(path, encoding="utf-8") as handle:
+            loaded = yaml.safe_load(handle)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
+        raise BackupError(f"The {label} in the backup is not valid YAML.") from err
+    if loaded is None and not require_mapping:
+        return {}
+    if not isinstance(loaded, dict):
+        raise BackupError(f"The {label} in the backup is not a settings file.")
+    return loaded
+
+
+def _validate_arm_yaml(path):
+    import arm.config.config as cfg
+    loaded = _validate_yaml_member(path, "arm.yaml")
+    for key in security.COMMAND_SETTING_KEYS:
+        if key in loaded and security.command_setting_error(loaded.get(key), check_exists=False):
+            raise BackupError(f"The backup arm.yaml has an unsafe {key} value.")
+    for key in security.SCRIPT_SETTING_KEYS:
+        value = loaded.get(key)
+        if value and security.script_setting_error(value, check_exists=False):
+            raise BackupError(f"The backup arm.yaml has an unsafe {key} value.")
+    abcde_path = loaded.get("ABCDE_CONFIG_FILE")
+    if abcde_path and security.abcde_path_error(abcde_path, cfg.arm_config_path):
+        raise BackupError("The backup arm.yaml points ABCDE_CONFIG_FILE outside the config folder.")
+
+
+def _validate_text_member(path, label):
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise BackupError(f"The {label} in the backup is not a text file.") from err
+    if b"\x00" in data:
+        raise BackupError(f"The {label} in the backup is not a text file.")
+
+
+def _validate_db_member(path):
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error as err:
+        raise BackupError("The database in the backup cannot be opened.") from err
+    try:
+        result = conn.execute("PRAGMA integrity_check").fetchone()
+        if not result or str(result[0]).lower() != "ok":
+            raise BackupError("The database in the backup failed its integrity check.")
+        tables = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+    except sqlite3.DatabaseError as err:
+        raise BackupError("The database in the backup is damaged.") from err
+    finally:
+        conn.close()
+    for table in ("job", "user"):
+        if table not in tables:
+            raise BackupError("The database in the backup is not an ARM database.")
+
+
+def validate_backup_members(extracted):
+    """Check every member before anything on disk is replaced."""
+    if MEMBER_ARM_YAML in extracted:
+        _validate_arm_yaml(extracted[MEMBER_ARM_YAML])
+    if MEMBER_APPRISE in extracted:
+        _validate_yaml_member(extracted[MEMBER_APPRISE], "apprise.yaml", require_mapping=False)
+    if MEMBER_ABCDE in extracted:
+        _validate_text_member(extracted[MEMBER_ABCDE], "abcde.conf")
+    if MEMBER_DB in extracted:
+        _validate_db_member(extracted[MEMBER_DB])
+
+
 def restore_backup_zip(zip_source, extracted_dir):
     """Replace config files and the database from a backup zip.
 
-    The caller should ask the user to restart the web UI afterwards.
+    Every member is validated first. Current files are copied aside and put
+    back if any replacement fails. The caller should ask the user to restart
+    the web UI afterwards.
     """
     stats = job_stats()
     if stats["unfinished"]:
@@ -138,23 +213,50 @@ def restore_backup_zip(zip_source, extracted_dir):
             "Restore is blocked while a rip or transcode is running."
         )
     _manifest, extracted = extract_backup_zip(zip_source, extracted_dir)
+    validate_backup_members(extracted)
     paths = backup_paths()
-    mapping = (
+    dbfile = paths.get("dbfile")
+    plan = [
         (MEMBER_ARM_YAML, paths.get("arm_yaml")),
         (MEMBER_APPRISE, paths.get("apprise")),
         (MEMBER_ABCDE, paths.get("abcde")),
-    )
-    dbfile = paths.get("dbfile")
+        (MEMBER_DB, dbfile),
+    ]
+    plan = [(member, dest) for member, dest in plan if extracted.get(member) and dest]
     if MEMBER_DB in extracted:
         _checkpoint_and_close(dbfile)
-    for member, dest in mapping:
-        src = extracted.get(member)
-        if src and dest:
-            atomic_replace(src, dest)
-    if MEMBER_DB in extracted and dbfile:
-        for suffix in ("-wal", "-shm"):
-            leftover = dbfile + suffix
-            if os.path.isfile(leftover):
-                os.remove(leftover)
-        atomic_replace(extracted[MEMBER_DB], dbfile)
+
+    aside_dir = os.path.join(extracted_dir, "_previous")
+    os.makedirs(aside_dir, exist_ok=True)
+    saved = {}
+    for index, (member, dest) in enumerate(plan):
+        if os.path.isfile(dest):
+            copy = os.path.join(aside_dir, f"{index}")
+            shutil.copy2(dest, copy)
+            saved[dest] = copy
+        else:
+            saved[dest] = None
+
+    done = []
+    try:
+        for member, dest in plan:
+            if member == MEMBER_DB:
+                for suffix in ("-wal", "-shm"):
+                    leftover = dest + suffix
+                    if os.path.isfile(leftover):
+                        os.remove(leftover)
+            atomic_replace(extracted[member], dest)
+            done.append(dest)
+    except Exception as err:
+        log.error("Restore failed, putting the previous files back: %s", err)
+        for dest in done:
+            previous = saved.get(dest)
+            try:
+                if previous:
+                    atomic_replace(previous, dest)
+                elif os.path.isfile(dest):
+                    os.remove(dest)
+            except OSError as undo_err:
+                log.error("Could not roll back %s: %s", dest, undo_err)
+        raise BackupError("Restore failed; the previous files were put back.") from err
     return True

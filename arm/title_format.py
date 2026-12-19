@@ -74,12 +74,27 @@ def normalize_title_text(value):
     return "".join(cleaned)
 
 
+_ILLEGAL_CHARS = set('<>:"/\\|?*')
+
+
+def _finish_name(text):
+    """Last pass every result goes through: no illegal/control characters,
+    no trailing space or dot (Windows drops them, so the name would change)."""
+    text = "".join(
+        char for char in text
+        if char not in _ILLEGAL_CHARS and ord(char) >= 32 and ord(char) != 127
+    )
+    return text.strip().rstrip(" .")
+
+
 def clean_for_filename(value, fallback="untitled", max_length=180):
     """Make a title safe as a folder or file name without flattening it.
 
     Spaces stay spaces so media servers see ``Movie Title (2010)``. Apostrophes,
     commas, ampersands, and non-Latin letters are kept. Colons become `` - ``.
-    Slashes become hyphens (``AC/DC`` → ``AC-DC``).
+    Slashes become hyphens (``AC/DC`` -> ``AC-DC``). The result never ends in a
+    space or dot, is never "", "." or "..", and is never a reserved Windows
+    device name (CON, NUL, COM1 ...); ``fallback`` is used when nothing is left.
     """
     text = normalize_title_text(value)
     text = text.replace(" : ", " - ").replace(":", " - ")
@@ -90,14 +105,18 @@ def clean_for_filename(value, fallback="untitled", max_length=180):
     text = _MULTI_HYPHEN.sub("-", text)
     text = _LEADING_JUNK.sub("", text)
     text = _TRAILING_JUNK.sub("", text)
-    text = text.strip()
-    if not text:
-        return fallback
+    text = _finish_name(text)
     if max_length and len(text) > max_length:
-        text = text[:max_length].rsplit(" ", 1)[0].rstrip(" -.")
-        if not text:
-            text = fallback
-    stem = text.split(".")[0].upper()
+        text = text[:max_length].rsplit(" ", 1)[0]
+        text = _finish_name(_TRAILING_JUNK.sub("", text))
+    if text in ("", ".", ".."):
+        if not fallback:
+            # Callers that pass fallback="" want to know nothing was left.
+            return fallback
+        text = _finish_name(str(fallback))
+        if text in ("", ".", ".."):
+            text = "untitled"
+    stem = text.split(".")[0].strip().upper()
     if stem in WINDOWS_RESERVED or text.upper() in WINDOWS_RESERVED:
         text = f"{text} disc"
     return text

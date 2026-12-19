@@ -6,7 +6,9 @@ import subprocess
 import shutil
 import tempfile
 import time
+import datetime
 import random
+import shlex
 from logging import Logger
 from pathlib import Path, PurePath
 from math import ceil
@@ -51,13 +53,26 @@ def format_job_errors(errors):
     return str(errors)
 
 
+def _manual_wait_seconds(job):
+    try:
+        return int(job.config.MANUAL_WAIT_TIME or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
 def should_wait_for_manual(job):
-    """True when this job should pause for a UI title override."""
-    if not job.config.MANUAL_WAIT:
+    """True when this job should pause for a UI title override.
+
+    MANUAL_WAIT applies to every disc (movies, series and music CDs), in auto
+    and manual drive mode alike. The only reason to skip it is that the user
+    already picked a title for this job.
+    """
+    config = getattr(job, "config", None)
+    if config is None or not getattr(config, "MANUAL_WAIT", False):
         return False
-    if not getattr(job, "manual_mode", False):
+    if getattr(job, "title_manual", None):
         return False
-    return True
+    return _manual_wait_seconds(job) > 0
 
 
 def notify(job, title: str, body: str):
@@ -219,14 +234,106 @@ def move_files(base_path, filename, job, is_main_feature=False):
     if is_main_feature:
         movie_file = os.path.join(movie_path, video_title + "." + job.config.DEST_EXT)
         logging.info(f"Track is the Main Title.  Moving '{os.path.join(base_path, filename)}' to {movie_file}")
-        move_files_main(os.path.join(base_path, filename), movie_file, movie_path)
+        target = movie_file
+        moved = move_files_main(os.path.join(base_path, filename), movie_file, movie_path)
     else:
         # Don't make the extra's path unless we need it
         make_dir(extras_path)
         logging.info(f"Moving '{os.path.join(base_path, filename)}' to {extras_path}")
         # This also handles series - But it doesn't use the extras folder
-        move_files_main(os.path.join(base_path, filename), os.path.join(extras_path, filename), extras_path)
+        target = os.path.join(extras_path, filename)
+        moved = move_files_main(os.path.join(base_path, filename), target, extras_path)
+    if not moved:
+        record_move_problem(job, f"{filename} was not moved to {target}")
     return movie_path
+
+
+def record_move_problem(job, message):
+    """Remember that a file stayed behind, so its raw/transcode copy is kept.
+
+    Adds the message to job.errors as well.
+    """
+    if job is None:
+        return
+    problems = getattr(job, "_arm_move_problems", None)
+    if problems is None:
+        problems = []
+        try:
+            job._arm_move_problems = problems
+        except AttributeError:
+            return
+    problems.append(str(message))
+    logging.error(f"File move problem: {message}. Raw and transcoded files will be kept.")
+    existing = format_job_errors(getattr(job, "errors", None))
+    combined = f"{existing}; {message}" if existing else str(message)
+    try:
+        database_updater({"errors": combined}, job)
+    except Exception as error:  # noqa: BLE001
+        logging.error(f"Could not save the move problem to the job: {error}")
+
+
+def job_has_move_problems(job):
+    """True when a file of this job could not be moved to its final folder."""
+    return bool(getattr(job, "_arm_move_problems", None))
+
+
+def path_exists_ci(path):
+    """True if ``path`` exists, ignoring case.
+
+    The completed folder can be a case-insensitive Windows share, where
+    "Movie" and "movie" are the same folder.
+    """
+    if not path:
+        return False
+    if os.path.lexists(path):
+        return True
+    parent, name = os.path.split(os.path.normpath(str(path)))
+    try:
+        entries = os.listdir(parent or ".")
+    except OSError:
+        return False
+    wanted = name.casefold()
+    return any(entry.casefold() == wanted for entry in entries)
+
+
+def unique_output_dir(path, job):
+    """Create and return ``path``, or ``path_<stage>`` (and a counter) if it already exists."""
+    candidate = path
+    if path_exists_ci(candidate):
+        stage = getattr(job, "stage", None) or str(round(time.time() * 100))
+        candidate = f"{path}_{stage}"
+        counter = 2
+        while path_exists_ci(candidate):
+            candidate = f"{path}_{stage}_{counter}"
+            counter += 1
+        logging.info(f"Output directory \"{path}\" already exists; using \"{candidate}\".")
+    make_dir(candidate)
+    return candidate
+
+
+def relocate_dir_contents(old_dir, new_dir):
+    """Move what is already in ``old_dir`` (e.g. poster.png) to ``new_dir``.
+
+    ``old_dir`` is removed only when it ends up empty; nothing is deleted.
+    """
+    if not old_dir or not os.path.isdir(old_dir) or os.path.normpath(old_dir) == os.path.normpath(new_dir):
+        return
+    make_dir(new_dir)
+    for name in os.listdir(old_dir):
+        src = os.path.join(old_dir, name)
+        dst = os.path.join(new_dir, name)
+        if path_exists_ci(dst):
+            logging.info(f"Leaving {src}: {dst} already exists.")
+            continue
+        try:
+            shutil.move(src, dst)
+        except (OSError, shutil.Error) as error:
+            logging.warning(f"Could not move {src} to {new_dir}: {error}")
+    try:
+        os.rmdir(old_dir)
+        logging.info(f"Removed empty folder {old_dir}")
+    except OSError:
+        logging.info(f"Kept {old_dir} (not empty)")
 
 
 def _calculate_filename_similarity(expected_base, actual_base):
@@ -324,18 +431,22 @@ def move_files_main(old_file, new_file, base_path):
     :param str old_file: The file to be moved - must include full path
     :param str new_file: Final destination of file - must include full path
     :param str base_path: The base path of the new file - used for logging
-    :return: None
+    :return bool: True only if the file was moved
     """
-    if not os.path.isfile(new_file):
-        # Try to find the file, handling minor naming discrepancies
-        actual_old_file = find_matching_file(old_file)
-
-        try:
-            shutil.move(actual_old_file, new_file)
-        except Exception as error:
-            logging.error(f"Unable to move '{actual_old_file}' to '{base_path}' - Error: {error}")
-    else:
-        logging.info(f"File: {new_file} already exists.  Not moving.")
+    if path_exists_ci(new_file):
+        logging.warning(f"File: {new_file} already exists (names are compared without case).  Not moving.")
+        return False
+    # Try to find the file, handling minor naming discrepancies
+    actual_old_file = find_matching_file(old_file)
+    if not os.path.isfile(actual_old_file):
+        logging.error(f"Unable to move '{actual_old_file}' to '{base_path}' - source file not found")
+        return False
+    try:
+        shutil.move(actual_old_file, new_file)
+    except Exception as error:
+        logging.error(f"Unable to move '{actual_old_file}' to '{base_path}' - Error: {error}")
+        return False
+    return True
 
 
 def move_movie_poster(final_directory, hb_out_path):
@@ -371,23 +482,33 @@ def scan_emby():
         logging.info("EMBY_REFRESH config parameter is false.  Skipping emby scan.")
 
 
-def delete_raw_files(dir_list):
+def delete_raw_files(dir_list, job=None):
     """
     Delete the raw folders from arm after job has finished
     :param list dir_list: Python list containing strings of the folders to be deleted
-
+    :param job: when given and a file of this job could not be moved, nothing is
+        deleted (DELRAWFILES is overridden for this job)
     """
-    if cfg.arm_config["DELRAWFILES"]:
-        for raw_folder in dir_list:
-            try:
-                logging.info(f"Removing raw path - {raw_folder}")
-                shutil.rmtree(raw_folder)
-            except UnboundLocalError as error:
-                logging.debug(f"No raw files found to delete in {raw_folder}- {error}")
-            except OSError as error:
-                logging.debug(f"No raw files found to delete in {raw_folder} - {error}")
-            except TypeError as error:
-                logging.debug(f"No raw files found to delete in {raw_folder} - {error}")
+    if not cfg.arm_config["DELRAWFILES"]:
+        return
+    if job is not None and job_has_move_problems(job):
+        logging.warning(
+            "Not deleting raw/transcode folders: some files were not moved to the "
+            f"completed folder ({'; '.join(job._arm_move_problems)})."
+        )
+        return
+    for raw_folder in dir_list:
+        if not raw_folder or not os.path.isdir(str(raw_folder)):
+            continue
+        try:
+            logging.info(f"Removing raw path - {raw_folder}")
+            shutil.rmtree(raw_folder)
+        except UnboundLocalError as error:
+            logging.debug(f"No raw files found to delete in {raw_folder}- {error}")
+        except OSError as error:
+            logging.debug(f"No raw files found to delete in {raw_folder} - {error}")
+        except TypeError as error:
+            logging.debug(f"No raw files found to delete in {raw_folder} - {error}")
 
 
 #  ############## End of post processing functions
@@ -447,11 +568,19 @@ def find_largest_file(files, mkv_out_path):
     return largest_file_name
 
 
+def _abcde_conf_values():
+    try:
+        from arm.ui.settings.abcde_utils import parse_abcde_values
+        values, _ = parse_abcde_values(getattr(cfg, "abcde_config", "") or "")
+        return values or {}
+    except Exception as error:  # noqa: BLE001
+        logging.debug(f"Could not read abcde.conf values: {error}")
+        return {}
+
+
 def abcde_output_dir():
     """Folder abcde writes ripped CDs into, from abcde.conf."""
-    from arm.ui.settings.abcde_utils import parse_abcde_values
-    values, _ = parse_abcde_values(getattr(cfg, "abcde_config", "") or "")
-    path = (values.get("OUTPUTDIR") or "").strip()
+    path = (_abcde_conf_values().get("OUTPUTDIR") or "").strip()
     return os.path.expanduser(path) if path else ""
 
 
@@ -464,25 +593,88 @@ def _is_abcde_workdir(path):
     return bool(suffix) and all(char in "0123456789abcdefABCDEF" for char in suffix)
 
 
+def abcde_work_roots():
+    """Folders abcde may create its abcde.<discid> session folder in.
+
+    abcde uses WAVOUTPUTDIR, which defaults to the working directory of the
+    process that started it (OUTPUTDIR is only read later from abcde.conf).
+    """
+    roots = []
+    values = _abcde_conf_values()
+    candidates = [
+        values.get("WAVOUTPUTDIR"),
+        values.get("OUTPUTDIR"),
+        os.getcwd(),
+        str(Path.home()),
+        os.environ.get("TMPDIR") or "/tmp",
+    ]
+    for item in candidates:
+        if not item:
+            continue
+        try:
+            path = Path(os.path.expanduser(str(item).strip().strip('"').strip("'")))
+        except (TypeError, ValueError, RuntimeError):
+            continue
+        if path not in roots:
+            roots.append(path)
+    return roots
+
+
 def abcde_work_dirs(base=None):
-    """Temporary abcde session folders in the ARM home (and TMPDIR)."""
-    if base is not None:
-        roots = [Path(base)]
-    else:
-        roots = [Path.home()]
-        tmp = Path(os.environ.get("TMPDIR") or "/tmp")
-        if tmp not in roots:
-            roots.append(tmp)
+    """Temporary abcde session folders in the abcde work roots (or ``base``)."""
+    roots = [Path(base)] if base is not None else abcde_work_roots()
     found = []
     for root in roots:
         try:
-            entries = root.iterdir()
+            entries = list(root.iterdir())
         except OSError:
             continue
         for path in entries:
-            if path.is_dir() and _is_abcde_workdir(path):
-                found.append(path)
+            try:
+                if path.is_dir() and _is_abcde_workdir(path):
+                    found.append(path)
+            except OSError:
+                continue
     return found
+
+
+def _normal_disc_id(value):
+    text = str(value or "").strip().lower()
+    if len(text) == 8 and all(char in "0123456789abcdef" for char in text):
+        return text
+    return None
+
+
+def abcde_disc_ids(devpath):
+    """CDDB (freedb) disc ids abcde may compute for the disc in ``devpath``.
+
+    abcde names its session folder and looks up local CDDB files by this id.
+    libdiscid and cd-discid normally agree; both are returned (deduplicated)
+    so a mixed-mode disc where they differ is still covered.
+    """
+    ids = []
+    if not devpath:
+        return ids
+    try:
+        from discid import read as read_disc
+        disc = read_disc(devpath)
+        disc_id = _normal_disc_id(getattr(disc, "freedb_id", None))
+        if disc_id:
+            ids.append(disc_id)
+    except Exception as error:  # noqa: BLE001
+        logging.debug(f"libdiscid could not read {devpath}: {error}")
+    try:
+        result = subprocess.run(
+            ["cd-discid", str(devpath)],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        if result.returncode == 0 and result.stdout:
+            disc_id = _normal_disc_id(result.stdout.split()[0])
+            if disc_id and disc_id not in ids:
+                ids.append(disc_id)
+    except (OSError, subprocess.SubprocessError, IndexError) as error:
+        logging.debug(f"cd-discid could not read {devpath}: {error}")
+    return ids
 
 
 def _path_in_process_cmd(path, cmdline):
@@ -528,10 +720,30 @@ def stop_stray_abcde(devpath):
     return killed
 
 
-def clear_abcde_work_dirs(base=None):
-    """Delete leftover abcde session folders so the next CD rip starts at track 1."""
+def clear_abcde_work_dirs(base=None, disc_ids=None, job=None):
+    """Delete the leftover abcde.<discid> session folder(s) for one disc.
+
+    abcde resumes an existing abcde.<discid> folder and skips the tracks it
+    already has, so a folder left by an abandoned rip of the same disc makes
+    the next rip start at track N. Only the folder(s) of this disc are
+    removed: other discs' sessions (possibly another drive's live rip) are
+    left alone. Without a disc id nothing is removed.
+
+    :param base: only look in this folder (tests); default: abcde work roots
+    :param disc_ids: CDDB disc ids of the disc
+    :param job: read the disc ids from ``job.devpath`` when disc_ids is None
+    :return: list of removed folders
+    """
+    if disc_ids is None and job is not None:
+        disc_ids = abcde_disc_ids(getattr(job, "devpath", None))
+    wanted = {f"abcde.{disc_id}" for disc_id in (_normal_disc_id(d) for d in (disc_ids or [])) if disc_id}
+    if not wanted:
+        logging.debug("No disc id known; leaving abcde session folders alone.")
+        return []
     removed = []
     for path in abcde_work_dirs(base):
+        if path.name.lower() not in wanted:
+            continue
         if abcde_workdir_in_use(path):
             logging.info("Leaving in-use abcde session %s", path)
             continue
@@ -543,6 +755,22 @@ def clear_abcde_work_dirs(base=None):
     if removed:
         logging.info("Removed leftover abcde session(s): %s", ", ".join(removed))
     return removed
+
+
+def clear_job_abcde_work_dirs(job):
+    """Stop a stray abcde for ``job``'s drive and delete this disc's abcde session.
+
+    Meant for the UI's abandon action (the disc should still be in the drive
+    so its disc id can be read). Never raises.
+    """
+    if job is None:
+        return []
+    try:
+        stop_stray_abcde(getattr(job, "devpath", None))
+        return clear_abcde_work_dirs(job=job)
+    except Exception as error:  # noqa: BLE001
+        logging.warning(f"Could not clean abcde session for job {getattr(job, 'job_id', '?')}: {error}")
+        return []
 
 
 def promote_album_cover(output_dir, max_age_seconds=7200):
@@ -606,28 +834,84 @@ def split_dtitle(value):
     return artist.strip(), album.strip()
 
 
-def music_artist_album(job):
-    """Artist and album abcde should write, matching the Home card when we have them."""
-    for raw in (getattr(job, "title_auto", None), getattr(job, "title", None)):
+def _is_placeholder_name(value):
+    from arm.ripper.music_brainz import is_placeholder_title
+    return is_placeholder_title(value)
+
+
+def _release_artist_album(job, mbid):
+    try:
+        from arm.ripper.music_brainz import is_release_mbid, release_details_for_ui
+        if not is_release_mbid(mbid):
+            return None
+        details = release_details_for_ui(
+            mbid, getattr(job, "arm_version", None) or "unknown"
+        ) or {}
+    except Exception as error:  # noqa: BLE001
+        logging.debug("Could not split album names from MusicBrainz release: %s", error)
+        return None
+    artist = clean_for_filename(details.get("artist") or "", fallback="")
+    album = clean_for_filename(details.get("album") or "", fallback="")
+    if artist and album:
+        return artist, album
+    return None
+
+
+def _music_pair(job):
+    """(artist, album) ARM knows for this CD, manual pick first, or None."""
+    title_auto = getattr(job, "title_auto", None)
+    manual = getattr(job, "title_manual", None)
+    if manual:
+        artist, album = split_dtitle(manual)
+        if artist and album:
+            return artist, album
+        # The UI stores the pick as "Artist Album"; title_auto holds the split
+        # form when the pick was applied with apply_release.
+        artist, album = split_dtitle(title_auto)
+        if artist and album and clean_for_filename(f"{artist} {album}") == clean_for_filename(manual):
+            return artist, album
+        pair = _release_artist_album(job, getattr(job, "crc_id", None))
+        if pair:
+            return pair
+        logging.warning("Manual music title %r could not be split into artist and album.", manual)
+        return None
+    for raw in (title_auto, getattr(job, "title", None)):
         artist, album = split_dtitle(raw)
         if artist and album:
             return artist, album
-    mbid = getattr(job, "crc_id", None)
-    if mbid:
-        try:
-            from arm.ripper.music_brainz import is_release_mbid, release_details_for_ui
-            if is_release_mbid(mbid):
-                details = release_details_for_ui(
-                    mbid, getattr(job, "arm_version", None) or "unknown"
-                ) or {}
-                artist = clean_for_filename(details.get("artist") or "")
-                album = clean_for_filename(details.get("album") or "")
-                if artist and album:
-                    return artist, album
-        except Exception as error:  # noqa: BLE001
-            logging.debug("Could not split album names from MusicBrainz release: %s", error)
-    title = str(getattr(job, "title", None) or "").strip() or "Unknown Album"
-    return "Unknown Artist", title
+    return _release_artist_album(job, getattr(job, "crc_id", None))
+
+
+def music_identity(job):
+    """(artist, album) only when ARM really identified the CD (or the user picked it).
+
+    Returns None for "not identified", "Unknown Artist" and other placeholders,
+    so abcde does its own lookup instead of being handed made-up names.
+    """
+    if job is None:
+        return None
+    if not (getattr(job, "hasnicetitle", False) or getattr(job, "title_manual", None)):
+        return None
+    pair = _music_pair(job)
+    if not pair:
+        return None
+    artist, album = pair
+    if _is_placeholder_name(artist) or _is_placeholder_name(album):
+        return None
+    return artist, album
+
+
+def music_artist_album(job):
+    """Artist and album abcde should write, matching the Home card when we have them.
+
+    A manual pick (title_manual / a manually applied release) wins over the
+    automatic identification.
+    """
+    pair = _music_pair(job)
+    if pair:
+        return pair
+    title = str(getattr(job, "title_manual", None) or getattr(job, "title", None) or "").strip()
+    return "Unknown Artist", title or "Unknown Album"
 
 
 def _job_audio_tracks(job):
@@ -650,71 +934,100 @@ def _job_audio_tracks(job):
     return sorted(items, key=_num)
 
 
+def _tracks_by_number(tracks):
+    """Track number -> track; a later row for the same number wins."""
+    by_number = {}
+    for position, track in enumerate(tracks, start=1):
+        try:
+            number = int(str(getattr(track, "track_number", "") or 0))
+        except (TypeError, ValueError):
+            number = 0
+        by_number[number or position] = track
+    return by_number
+
+
 def _cddb_text(value):
-    return str(value or "").replace("\r", " ").replace("\n", " ")
+    text = str(value or "").replace("\r", " ").replace("\n", " ").replace("\x00", "")
+    # abcde splits DTITLE/TTITLE on " / " (artist / title); keep names whole.
+    return text.replace(DTITLE_SEP, " - ").strip()
 
 
-def build_abcde_cddb(job, freedb_id, track_count=None):
+def build_abcde_cddb(job, freedb_id, track_count=None, identity=None):
     """xmcd file abcde can use instead of a second MusicBrainz query."""
-    artist, album = music_artist_album(job)
+    artist, album = identity or music_artist_album(job)
     tracks = _job_audio_tracks(job)
+    by_number = _tracks_by_number(tracks)
     try:
-        count = int(track_count or job.no_of_titles or len(tracks) or 1)
+        count = int(track_count or job.no_of_titles or len(by_number) or 1)
     except (TypeError, ValueError):
-        count = max(len(tracks), 1)
+        count = max(len(by_number), 1)
     lines = [
         "# xmcd",
         "#",
         f"DISCID={freedb_id}",
-        f"DTITLE={_cddb_text(artist)} / {_cddb_text(album)}",
+        f"DTITLE={_cddb_text(artist)}{DTITLE_SEP}{_cddb_text(album)}",
         f"DYEAR={_cddb_text(getattr(job, 'year', None) or '')}",
         "DGENRE=",
     ]
     for index in range(count):
         title = f"Track {index + 1}"
-        if index < len(tracks):
-            track = tracks[index]
+        track = by_number.get(index + 1)
+        if track is not None:
             title = getattr(track, "filename", None) or getattr(track, "orig_filename", None) or title
-        lines.append(f"TTITLE{index}={_cddb_text(title)}")
+        lines.append(f"TTITLE{index}={_cddb_text(title) or f'Track {index + 1}'}")
     lines.extend(["EXTD=", "PLAYORDER="])
     return "\n".join(lines) + "\n"
 
 
-def prepare_abcde_names(job, abcfile):
-    """Point abcde at ARM's album names so a busy MusicBrainz lookup cannot rename the rip."""
-    if not job or not (getattr(job, "hasnicetitle", False) or getattr(job, "title", None)):
+def prepare_abcde_names(job, abcfile, disc_ids=None):
+    """Point abcde at ARM's album names so a busy MusicBrainz lookup cannot rename the rip.
+
+    Only done when ARM really identified the CD (or the user picked a
+    release). Otherwise abcde runs with the user's abcde.conf and does its own
+    lookup. The local CDDB file is named after the CDDB disc id abcde
+    computes (cd-discid / libdiscid freedb id).
+    :return: (abcde config to use, temporary folder to delete afterwards or None)
+    """
+    identity = music_identity(job)
+    if not identity:
+        logging.info("ARM has no confirmed album for this CD; abcde will look it up itself.")
         return abcfile, None
+    if disc_ids is None:
+        disc_ids = abcde_disc_ids(getattr(job, "devpath", None))
+    disc_ids = [d for d in (_normal_disc_id(item) for item in (disc_ids or [])) if d]
+    if not disc_ids:
+        logging.warning("Could not read the CD's disc id; abcde will look the album up itself.")
+        return abcfile, None
+    track_count = None
     try:
         from discid import read as read_disc
-        disc = read_disc(job.devpath)
-        freedb_id = getattr(disc, "freedb_id", None)
-        track_count = getattr(disc, "last_track_num", None)
+        track_count = getattr(read_disc(job.devpath), "last_track_num", None)
     except Exception as error:  # noqa: BLE001
-        logging.warning("Could not read disc id for abcde file names: %s", error)
-        return abcfile, None
-    if not freedb_id:
-        return abcfile, None
+        logging.debug("Could not read the track count for abcde file names: %s", error)
     work = tempfile.mkdtemp(prefix="arm-abcde-cddb-")
-    with open(os.path.join(work, str(freedb_id)), "w", encoding="utf-8") as handle:
-        handle.write(build_abcde_cddb(job, freedb_id, track_count))
+    for disc_id in dict.fromkeys(disc_ids):
+        with open(os.path.join(work, disc_id), "w", encoding="utf-8") as handle:
+            handle.write(build_abcde_cddb(job, disc_id, track_count, identity=identity))
     conf_path = os.path.join(work, "abcde.conf")
     with open(conf_path, "w", encoding="utf-8") as handle:
         if abcfile and os.path.isfile(abcfile):
-            handle.write(f'. "{abcfile}"\n')
+            handle.write(f". {shlex.quote(abcfile)}\n")
         handle.write("CDDBUSELOCAL=y\nCDDBLOCALRECURSIVE=y\n")
-        handle.write(f'CDDBLOCALDIR="{work}"\n')
-    artist, album = music_artist_album(job)
-    logging.info("abcde will use ARM album names: %s / %s", artist, album)
+        handle.write(f"CDDBLOCALDIR={shlex.quote(work)}\n")
+    artist, album = identity
+    logging.info("abcde will use ARM album names: %s / %s (disc id %s)", artist, album, ", ".join(disc_ids))
     return conf_path, work
 
 
-def abcde_rip_command(devpath, logfile, logpath, abcfile=None):
-    """Build the unattended abcde command. ``-N`` never waits for a prompt."""
-    log_target = os.path.join(logpath, logfile)
-    cmd = f'abcde -N -d "{devpath}"'
+def abcde_rip_command(devpath, abcfile=None):
+    """Build the unattended abcde command (argument list, no shell).
+
+    ``-N`` never waits for a prompt.
+    """
+    cmd = ["abcde", "-N", "-d", str(devpath)]
     if abcfile and os.path.isfile(abcfile):
-        cmd += f' -c "{abcfile}"'
-    return f'{cmd} >> "{log_target}" 2>&1'
+        cmd += ["-c", str(abcfile)]
+    return cmd
 
 
 def rip_music(job, logfile):
@@ -729,19 +1042,17 @@ def rip_music(job, logfile):
     cddb_dir = None
     if job.disctype == "music":
         logging.info("Disc identified as music")
-        # Abandoned rips leave abcde.<discid> in $HOME; abcde resumes that
-        # session and skips tracks it already grabbed. Start clean.
+        # Abandoned rips leave abcde.<discid>; abcde resumes that session and
+        # skips tracks it already grabbed. Stop any stray abcde on this drive
+        # and remove this disc's session folder so the rip starts at track 1.
         stop_stray_abcde(job.devpath)
-        clear_abcde_work_dirs()
+        disc_ids = abcde_disc_ids(job.devpath)
+        clear_abcde_work_dirs(disc_ids=disc_ids)
         abcfile, cddb_dir = prepare_abcde_names(
-            job, abcfile if abcfile and os.path.isfile(abcfile) else None
+            job, abcfile if abcfile and os.path.isfile(abcfile) else None, disc_ids=disc_ids
         )
-        cmd = abcde_rip_command(
-            job.devpath,
-            logfile,
-            job.config.LOGPATH,
-            abcfile,
-        )
+        cmd = abcde_rip_command(job.devpath, abcfile)
+        log_target = os.path.join(job.config.LOGPATH, os.path.basename(str(logfile)))
 
         logging.debug(f"Sending command: {cmd}")
         args = {"status": JobState.AUDIO_RIPPING.value}
@@ -749,12 +1060,14 @@ def rip_music(job, logfile):
 
         try:
             # TODO check output and confirm all tracks ripped; find "Finished\.$"
-            subprocess.check_output(cmd, shell=True).decode("utf-8")
+            with open(log_target, "a", encoding="utf-8") as log_handle:
+                subprocess.run(cmd, stdout=log_handle, stderr=subprocess.STDOUT, check=True)
             logging.info("abcde call successful")
             promote_album_cover(abcde_output_dir())
             return True
-        except subprocess.CalledProcessError as ab_error:
-            err = f"Call to abcde failed with code: {ab_error.returncode} ({ab_error.output})"
+        except (subprocess.CalledProcessError, OSError) as ab_error:
+            code = getattr(ab_error, "returncode", None)
+            err = f"Call to abcde failed with code: {code} ({ab_error})"
             args = {"status": JobState.FAILURE.value, "errors": err}
             database_updater(args, job)
             logging.error(err)
@@ -764,9 +1077,19 @@ def rip_music(job, logfile):
     return False
 
 
+def data_rip_command(devpath, out_file, extra_parameters=""):
+    """dd argument list for a data disc; DATA_RIP_PARAMETERS is split like a shell would."""
+    cmd = ["dd", f"if={devpath}", f"of={out_file}"]
+    try:
+        cmd += shlex.split(str(extra_parameters or ""))
+    except ValueError as error:
+        logging.warning(f"Ignoring unparsable DATA_RIP_PARAMETERS ({error})")
+    return cmd
+
+
 def rip_data(job):
     """
-    Rip data disc using dd on the command line\n
+    Rip data disc using dd\n
     :param job: Current job
     :return: True/False for success/fail
     """
@@ -774,42 +1097,56 @@ def rip_data(job):
     if job.label == "" or job.label is None:
         job.label = "data-disc"
     # get filesystem in order
-    raw_path = os.path.join(job.config.RAW_PATH, str(job.label))
+    # Same names as before; only path separators are neutralised.
+    safe_label = str(job.label).replace("/", "-").replace("\x00", "") or "data-disc"
+    raw_path = os.path.join(job.config.RAW_PATH, safe_label)
     final_path = os.path.join(job.config.COMPLETED_PATH, convert_job_type(job.video_type))
-    final_file_name = str(job.label)
+    final_file_name = safe_label
 
     if (make_dir(raw_path)) is False:
         random_time = str(round(time.time() * 100))
-        raw_path = os.path.join(job.config.RAW_PATH, str(job.label) + "_" + random_time)
-        final_file_name = f"{job.label}_{random_time}"
+        raw_path = os.path.join(job.config.RAW_PATH, safe_label + "_" + random_time)
+        final_file_name = f"{safe_label}_{random_time}"
         make_dir(raw_path, False)
 
     final_path = os.path.join(final_path, final_file_name)
-    incomplete_filename = os.path.join(raw_path, str(job.label) + ".part")
+    incomplete_filename = os.path.join(raw_path, safe_label + ".part")
     make_dir(final_path)
     logging.info(f"Ripping data disc to: {incomplete_filename}")
     # Added from pull 366
-    cmd = f'dd if="{job.devpath}" of="{incomplete_filename}" {cfg.arm_config["DATA_RIP_PARAMETERS"]} 2>> ' \
-          f'{os.path.join(job.config.LOGPATH, job.logfile)}'
+    cmd = data_rip_command(job.devpath, incomplete_filename, cfg.arm_config["DATA_RIP_PARAMETERS"])
+    log_target = os.path.join(job.config.LOGPATH, os.path.basename(str(job.logfile)))
     logging.debug(f"Sending command: {cmd}")
+    moved = False
     try:
-        subprocess.check_output(cmd, shell=True).decode("utf-8")
-        full_final_file = os.path.join(final_path, f"{str(job.label)}.iso")
+        with open(log_target, "a", encoding="utf-8") as log_handle:
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=log_handle, check=True)
+        full_final_file = os.path.join(final_path, f"{safe_label}.iso")
         logging.info(f"Moving data-disc from '{incomplete_filename}' to '{full_final_file}'")
-        move_files_main(incomplete_filename, full_final_file, final_path)
-        logging.info("Data rip call successful")
-        success = True
-    except subprocess.CalledProcessError as dd_error:
-        err = f"Data rip failed with code: {dd_error.returncode}({dd_error.output})"
+        moved = move_files_main(incomplete_filename, full_final_file, final_path)
+        if moved:
+            logging.info("Data rip call successful")
+            success = True
+        else:
+            err = f"Data rip finished but the image could not be moved to {full_final_file}; kept {incomplete_filename}"
+            logging.error(err)
+            database_updater({"errors": err}, job)
+    except (subprocess.CalledProcessError, OSError) as dd_error:
+        err = f"Data rip failed with code: {getattr(dd_error, 'returncode', None)}({dd_error})"
         logging.error(err)
-        os.unlink(incomplete_filename)
+        try:
+            os.unlink(incomplete_filename)
+        except OSError:
+            pass
         args = {"status": JobState.FAILURE.value, "errors": err}
         database_updater(args, job)
-    try:
-        logging.info(f"Trying to remove raw_path: '{raw_path}'")
-        shutil.rmtree(raw_path)
-    except OSError as error:
-        logging.error(f"Error: {error.filename} - {error.strerror}.")
+        moved = True  # nothing worth keeping in raw_path
+    if moved:
+        try:
+            logging.info(f"Trying to remove raw_path: '{raw_path}'")
+            shutil.rmtree(raw_path)
+        except OSError as error:
+            logging.error(f"Error: {error.filename} - {error.strerror}.")
     return success
 
 
@@ -994,6 +1331,23 @@ def database_updater(args, job, wait_time=90):
     raise RipperException(f"database is locked after {wait_time}s; update was not committed")
 
 
+def delete_job_tracks(job):
+    """Remove every track row of ``job`` (before storing a different release's tracks)."""
+    for i in range(90):
+        try:
+            Track.query.filter_by(job_id=job.job_id).delete(synchronize_session=False)
+            db.session.commit()
+            return True
+        except Exception as error:  # noqa: BLE001
+            db.session.rollback()
+            if "locked" in str(error):
+                time.sleep(1)
+                logging.debug(f"database is locked - try {i}/90")
+                continue
+            raise RuntimeError(str(error)) from error
+    raise RipperException("database is locked after 90s; tracks were not removed")
+
+
 def database_adder(obj_class):
     """
     Adds model item to db\n
@@ -1023,6 +1377,99 @@ def database_adder(obj_class):
     raise RipperException(f"database is locked after 90s; {type(obj_class).__name__} was not added")
 
 
+def job_process_alive(job):
+    """True when the ripper process that owns ``job`` is still running.
+
+    A PID alone is not enough: after a crash or container restart the PID can
+    belong to an unrelated process. The process must have been created no
+    later than the job started (or match the stored psutil hash).
+    """
+    pid = getattr(job, "pid", None)
+    if not pid:
+        return False
+    try:
+        proc = psutil.Process(int(pid))
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return False
+        create_time = proc.create_time()
+    except (psutil.NoSuchProcess, ValueError, TypeError):
+        return False
+    except psutil.AccessDenied:
+        # Exists but we cannot inspect it; assume it is the job.
+        return True
+    stored_hash = getattr(job, "pid_hash", None)
+    if stored_hash is not None:
+        try:
+            if hash(proc) == stored_hash:
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+    start_time = getattr(job, "start_time", None)
+    if start_time is None:
+        # No start time to compare: trust the hash when there is one.
+        return stored_hash is None
+    try:
+        started = start_time.timestamp()
+    except (AttributeError, OverflowError, OSError, ValueError):
+        return stored_hash is None
+    # The ripper creates the job a few seconds after it starts; a process
+    # created after the job started is a different process that reused the PID.
+    return create_time <= started + 5
+
+
+def _commit_or_rollback():
+    try:
+        db.session.commit()
+        return True
+    except Exception as error:  # noqa: BLE001
+        logging.error(f"Database commit failed: {error}")
+        try:
+            db.session.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+
+def release_job_drive(job):
+    """Detach ``job`` from any drive that still lists it as current. Never raises."""
+    if job is None or getattr(job, "job_id", None) is None:
+        return False
+    for attempt in range(1, 6):
+        try:
+            drives = SystemDrives.query.filter_by(job_id_current=job.job_id).all()
+            if not drives:
+                return True
+            for drive in drives:
+                drive.release_current_job()
+            db.session.commit()
+            return True
+        except Exception as error:  # noqa: BLE001
+            logging.error(f"Could not release drive for job {job.job_id} (try {attempt}/5): {error}")
+            try:
+                db.session.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(min(attempt, 3))
+    try:
+        from sqlalchemy import text
+        with db.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE system_drives SET job_id_previous = job_id_current, job_id_current = NULL "
+                     "WHERE job_id_current = :job_id"),
+                {"job_id": job.job_id},
+            )
+        return True
+    except Exception as error:  # noqa: BLE001
+        logging.critical(f"Drive for job {job.job_id} could not be released: {error}")
+        return False
+
+
+def fail_dead_job(job, reason="The ARM process for this job is no longer running"):
+    """Mark a job whose process died as failed and free its drive. Never raises."""
+    logging.warning(f"Job #{job.job_id} (PID {job.pid}) is not running any more: marking it failed.")
+    finalize_job(job, JobState.FAILURE.value, errors=reason, eject=False)
+
+
 def clean_old_jobs():
     """
     Check for running jobs - Update failed jobs that are no longer running\n
@@ -1031,16 +1478,73 @@ def clean_old_jobs():
     active_jobs = db.session.query(Job).filter(Job.status.notin_(['fail', 'success'])).all()
     # Clean up abandoned jobs
     for job in active_jobs:
-        if psutil.pid_exists(job.pid):
-            job_process = psutil.Process(job.pid)
-            if job.pid_hash == hash(job_process):
-                logging.info(f"Job #{job.job_id} with PID {job.pid} is currently running.")
-        else:
-            logging.info(f"Job #{job.job_id} with PID {job.pid} has been abandoned."
-                         f"Updating job status to fail.")
-            job.status = JobState.FAILURE.value
+        if job_process_alive(job):
+            logging.info(f"Job #{job.job_id} with PID {job.pid} is currently running.")
+            continue
+        logging.info(f"Job #{job.job_id} with PID {job.pid} has been abandoned."
+                     f"Updating job status to fail.")
+        fail_dead_job(job, "ARM process ended unexpectedly (abandoned job)")
+
+
+def finalize_job(job, status, errors=None, eject=True):
+    """Give ``job`` its final status, stop time and length, and release its drive.
+
+    Each part is retried on its own and failures are logged instead of
+    raised, so a job never stays "active" and its drive is always released.
+    Falls back to a direct SQL update if the ORM session cannot commit.
+    """
+    if job is None:
+        return False
+    job_id = getattr(job, "job_id", None)
+    if eject:
+        try:
+            job.eject()
+        except Exception as error:  # noqa: BLE001
+            logging.error(f"Eject failed while finishing job {job_id}: {error}")
+    stop_time = datetime.datetime.now()
+    start_time = None
+    try:
+        start_time = job.start_time
+    except Exception:  # noqa: BLE001
+        pass
+    if start_time:
+        job_length = stop_time - start_time
+        minutes, seconds = divmod(job_length.seconds + job_length.days * 86400, 60)
+        hours, minutes = divmod(minutes, 60)
+        length = f'{hours:d}:{minutes:02d}:{seconds:02d}'
+    else:
+        length = "0:00:00"
+    values = {"status": status, "stop_time": stop_time, "job_length": length}
+    if errors:
+        values["errors"] = format_job_errors(errors)
+    saved = False
+    for attempt in range(1, 6):
+        try:
+            for key, value in values.items():
+                setattr(job, key, value)
             db.session.commit()
-            database_updater({'status': JobState.FAILURE.value}, job)
+            saved = True
+            break
+        except Exception as error:  # noqa: BLE001
+            logging.error(f"Could not save final status of job {job_id} (try {attempt}/5): {error}")
+            try:
+                db.session.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(min(attempt, 3))
+    if not saved and job_id is not None:
+        try:
+            from sqlalchemy import text
+            sets = ", ".join(f"{key} = :{key}" for key in values)
+            with db.engine.begin() as conn:
+                conn.execute(text(f"UPDATE job SET {sets} WHERE job_id = :job_id"),
+                             {**values, "job_id": job_id})
+            saved = True
+            logging.warning(f"Saved final status of job {job_id} with a direct update.")
+        except Exception as error:  # noqa: BLE001
+            logging.critical(f"Final status of job {job_id} could not be saved: {error}")
+    release_job_drive(job)
+    return saved
 
 
 def check_ip():
@@ -1073,7 +1577,9 @@ def duplicate_run_check(dev_path):
     this stops that issue.
 
     A job that has already ejected and is only transcoding does not hold the
-    drive, so a new disc may start.
+    drive, so a new disc may start. A job whose process is gone (crash,
+    container restart) is marked failed and its drive released instead of
+    blocking the drive forever.
     :return: None
     """
     # Log running jobs by job status
@@ -1089,6 +1595,9 @@ def duplicate_run_check(dev_path):
         logging.info(f"Device {dev_path}: Job ({job.job_id}) status '{job.status}'")
         # Catch a second udev fire before the first job is associated with the drive.
         if job_holds_drive(job) and job.start_time and job.run_time < 180:
+            if not job_process_alive(job):
+                fail_dead_job(job)
+                continue
             logging.critical(f"Job ({job.job_id}) still holds {dev_path}.")
             raise RipperException(f"Job already running on {dev_path}")
     # check for running jobs by associated drive.
@@ -1102,9 +1611,13 @@ def duplicate_run_check(dev_path):
             "but ripping is finished; allowing a new job."
         )
         return
+    if not job_process_alive(job):
+        fail_dead_job(job)
+        return
     logging.critical(f'Drive {dev_path} has an active Job ({job.job_id}): {job.status}.')
-    job_time = ceil(job.run_time // 60)
-    logging.info(f"Job was started {job_time}min ago.")
+    if job.start_time:
+        job_time = ceil(job.run_time // 60)
+        logging.info(f"Job was started {job_time}min ago.")
     raise RipperException(f"Job already running on {dev_path}")
 
 
@@ -1116,14 +1629,15 @@ def save_disc_poster(final_directory, job):
     :return: None
     """
     if job.disctype == "dvd" and cfg.arm_config["RIP_POSTER"]:
-        os.system(f"mount {job.devpath}")
-        if os.path.isfile(job.mountpoint + "/JACKET_P/J00___5L.MP2"):
-            logging.info("Converting NTSC Poster Image")
-            os.system(f'ffmpeg -i "{job.mountpoint}/JACKET_P/J00___5L.MP2" "{final_directory}/poster.png"')
-        elif os.path.isfile(job.mountpoint + "/JACKET_P/J00___6L.MP2"):
-            logging.info("Converting PAL Poster Image")
-            os.system(f'ffmpeg -i "{job.mountpoint}/JACKET_P/J00___6L.MP2" "{final_directory}/poster.png"')
-        os.system(f"umount {job.devpath}")
+        arm_subprocess(["mount", str(job.devpath)])
+        poster = os.path.join(str(final_directory), "poster.png")
+        for name, kind in (("J00___5L.MP2", "NTSC"), ("J00___6L.MP2", "PAL")):
+            source = os.path.join(str(job.mountpoint), "JACKET_P", name)
+            if os.path.isfile(source):
+                logging.info(f"Converting {kind} Poster Image")
+                arm_subprocess(["ffmpeg", "-i", source, poster])
+                break
+        arm_subprocess(["umount", str(job.devpath)])
 
 
 def check_for_dupe_folder(have_dupes, hb_out_path, job):
@@ -1135,15 +1649,14 @@ def check_for_dupe_folder(have_dupes, hb_out_path, job):
     :param job: Current job
     :return: Final media directory path
     """
-    if (make_dir(hb_out_path)) is False:
+    if path_exists_ci(hb_out_path) or make_dir(hb_out_path) is False:
         logging.info(f"Output directory \"{hb_out_path}\" already exists.")
         # Only begin ripping if we are allowed to make duplicates
         # Or the successful rip of the disc is not found in our database
         logging.debug(f"Value of ALLOW_DUPLICATES: {cfg.arm_config['ALLOW_DUPLICATES']}")
         logging.debug(f"Value of have_dupes: {have_dupes}")
         if cfg.arm_config["ALLOW_DUPLICATES"] or not have_dupes:
-            hb_out_path = hb_out_path + "_" + job.stage
-            make_dir(hb_out_path, False)
+            hb_out_path = unique_output_dir(hb_out_path, job)
         else:
             # We aren't allowed to rip dupes, notify and exit
             logging.info("Duplicate rips are disabled.")
@@ -1165,6 +1678,9 @@ def job_dupe_check(job):
     logging.debug(f"Trying to find jobs with matching Label={job.label}")
     if job.label is None:
         logging.info("Disc title 'None' not searched in database")
+        return False
+    if job.disctype == "music" and _is_placeholder_name(job.label):
+        logging.info(f"Disc label '{job.label}' is a placeholder; not copying metadata from another rip")
         return False
     if job.disctype in (None, "unknown"):
         logging.info("Disc type is unknown; skipping previous-rip metadata copy")
@@ -1213,23 +1729,30 @@ def job_dupe_check(job):
 
 def check_for_wait(job):
     """
-    Wait if we have waiting for user input updates\n\n
-    Auto-mode drives start ripping immediately. Manual-mode drives still
-    pause so the UI can override the title.
+    Wait for a manual title pick before anything is ripped.\n\n
+    With MANUAL_WAIT on, every job (video and music) pauses here for
+    MANUAL_WAIT_TIME seconds unless a title was already picked. Nothing
+    creates output folders or starts MakeMKV/HandBrake/abcde before this
+    returns.
     :param job: Current Job
     :return: None
     """
     if not should_wait_for_manual(job):
-        if job.config.MANUAL_WAIT and not getattr(job, "manual_mode", False):
-            logging.info("Drive is in auto mode; skipping manual wait.")
+        if getattr(job.config, "MANUAL_WAIT", False) and getattr(job, "title_manual", None):
+            logging.info("Title was already picked manually; skipping manual wait.")
         return
-    logging.info(f"Waiting {job.config.MANUAL_WAIT_TIME} seconds for manual override.")
+    wait_time = _manual_wait_seconds(job)
+    logging.info(f"Waiting {wait_time} seconds for manual override.")
     database_updater({"status": JobState.MANUAL_WAIT_STARTED.value}, job)
     sleep_time = 0
-    while sleep_time < job.config.MANUAL_WAIT_TIME:
+    while sleep_time < wait_time:
         time.sleep(5)
         sleep_time += 5
-        db.session.refresh(job)
+        try:
+            db.session.refresh(job)
+        except Exception as error:  # noqa: BLE001
+            logging.debug(f"Could not refresh job during manual wait: {error}")
+            continue
         if job.title_manual:
             logging.info("Manual override found.  Overriding auto identification values.")
             job.updated = True

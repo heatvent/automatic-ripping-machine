@@ -23,7 +23,6 @@ from sqlalchemy.exc import SQLAlchemyError
 import arm.ui.utils as ui_utils
 from arm.ui import app, db, constants
 from arm.models.job import Job
-from arm.models.user import User
 import arm.config.config as cfg
 from arm.ui.forms import DBUpdate
 
@@ -31,9 +30,8 @@ from arm.ui.forms import DBUpdate
 # unused; the side effect of arm_db_cfg() is what matters.
 armui_cfg = ui_utils.arm_db_cfg()
 
-# Define the Flask login manager
-login_manager = LoginManager()
-login_manager.init_app(app)
+# The Flask-Login manager, user_loader and unauthorized handler live in
+# arm.ui (manager) and arm.ui.auth.auth (callbacks).
 
 
 @app.route('/favicon.ico')
@@ -104,6 +102,16 @@ def was_error(error):
     return render_template(constants.ERROR_PAGE, title='error', error=error)
 
 
+@app.errorhandler(413)
+def handle_too_large(_error):
+    """Upload bigger than MAX_CONTENT_LENGTH (backup restore)."""
+    limit_mb = int(app.config.get("MAX_CONTENT_LENGTH") or 0) // (1024 * 1024)
+    if request.path.startswith("/restore_backup"):
+        flash(f"That file is too large to restore (limit {limit_mb} MB).", "danger")
+        return redirect("/settings#maintenance")
+    return f"Request too large (limit {limit_mb} MB).", 413
+
+
 @app.errorhandler(Exception)
 def handle_exception(sent_error):
     """
@@ -115,18 +123,18 @@ def handle_exception(sent_error):
     if isinstance(sent_error, HTTPException):
         return sent_error
 
-    app.logger.debug(f"Error: {sent_error}", exc_info=sent_error)
+    app.logger.error(f"Unhandled error on {request.method} {request.path}: {sent_error}", exc_info=sent_error)
     if request.path.startswith('/json') or request.args.get('json'):
-        app.logger.debug(f"{request.path} - {sent_error}")
         return_json = {
+            'success': False,
             'path': request.path,
-            'Error': str(sent_error)
+            'Error': 'Internal server error. See the ARM log for details.',
         }
         return app.response_class(response=json.dumps(return_json, indent=4, sort_keys=True),
-                                  status=200,
+                                  status=500,
                                   mimetype=constants.JSON_TYPE)
 
-    return render_template(constants.ERROR_PAGE, error=sent_error), 500
+    return render_template(constants.ERROR_PAGE, error="Internal server error. See the ARM log for details."), 500
 
 
 @app.route('/setup')
@@ -179,27 +187,3 @@ def setup():
         flash(str(error))
         app.logger.error("Setup - " + str(error))
         return redirect(constants.HOME_PAGE)
-
-
-@login_manager.user_loader
-def load_user(user_id):
-    """
-    Logged in check
-    :param user_id:
-    :return:
-    """
-    try:
-        return User.query.get(int(user_id))
-    except SQLAlchemyError as e:
-        app.logger.error("Error getting user")
-        app.logger.error(f"ERROR: {e}")
-        return None
-
-
-@login_manager.unauthorized_handler
-def unauthorized():
-    """
-    User isn't authorised to view the page
-    :return: Page redirect
-    """
-    return redirect('/login')

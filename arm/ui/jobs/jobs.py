@@ -6,6 +6,7 @@ History lives at /jobs. Home cards poll /json?mode=joblist.
 
 import json
 import os
+import re
 from flask_login import LoginManager, login_required, current_user  # noqa: F401
 from flask import render_template, request, Blueprint, flash, redirect, url_for, session
 from werkzeug.routing import ValidationError
@@ -13,7 +14,7 @@ from werkzeug.routing import ValidationError
 import arm.ui.utils as ui_utils
 from arm.ripper import music_brainz
 from arm.title_format import clean_for_filename
-from arm.ui import app, db, constants, json_api
+from arm.ui import app, db, constants, json_api, security
 from arm.models.job import Job, JobState
 import arm.config.config as cfg
 from arm.ui.forms import TitleSearchForm, ChangeParamsForm, TrackFormDynamic
@@ -321,26 +322,42 @@ def title_search():
                            is_music=_is_music_job(job))
 
 
-@route_jobs.route('/customTitle')
+def _load_job_or_none(job_id):
+    if not ui_utils.job_id_validator(job_id):
+        return None
+    return Job.query.get(int(str(job_id).strip()))
+
+
+@route_jobs.route('/customTitle', methods=['GET', 'POST'])
 @login_required
 def customtitle():
     """
-    For setting custom title for series with multiple discs
+    For setting custom title for series with multiple discs.
+    GET shows the form; POST (CSRF protected) saves it.
     """
-    job_id = request.args.get('job_id')
-    ui_utils.job_id_validator(job_id)
-    job = Job.query.get(job_id)
+    job_id = request.values.get('job_id')
+    job = _load_job_or_none(job_id)
+    if job is None:
+        flash("Job not found", "danger")
+        return redirect(url_for("route_jobs.view_jobs"))
     form = TitleSearchForm(obj=job)
-    if request.args.get("title"):
-        cleaned_title = clean_for_filename(request.args.get("title"))
-        args = {
-            'title': cleaned_title,
-            'title_manual': cleaned_title,
-            'year': request.args.get("year")
-        }
-        ui_utils.database_updater(args, job)
-        flash(f'Custom title changed. Title={job.title}, Year={job.year}.', "success")
-        return redirect(url_for('home'))
+    if request.method == 'POST':
+        raw_title = security.strip_control_chars(request.form.get("title"))
+        raw_year = (request.form.get("year") or "").strip()
+        if not raw_title:
+            flash("Title can't be blank.", "danger")
+        elif not security.year_is_valid(raw_year):
+            flash("Year must be four digits, or left empty.", "danger")
+        else:
+            cleaned_title = clean_for_filename(raw_title)
+            args = {
+                'title': cleaned_title,
+                'title_manual': cleaned_title,
+                'year': raw_year,
+            }
+            ui_utils.database_updater(args, job)
+            flash(f'Custom title changed. Title={job.title}, Year={job.year}.', "success")
+            return redirect(url_for('home'))
     return render_template('customTitle.html', title='Change Title', form=form, job=job,
                            is_music=_is_music_job(job), search_title=_search_title(job),
                            search_year=_search_year(job))
@@ -379,45 +396,65 @@ def gettitle():
     return render_template('showtitle.html', results=dvd_info, job_id=job_id)
 
 
-@route_jobs.route('/updatetitle')
+_IMDB_ID_RE = re.compile(r"^[A-Za-z0-9-]{0,64}$")
+_TYPE_RE = re.compile(r"^[A-Za-z]{0,20}$")
+
+
+@route_jobs.route('/updatetitle', methods=['POST'])
 @login_required
 def updatetitle():
     """
-    used to save the details from the search
-    Example URL
-    updatetitle?title=Home&amp;year=2015&amp;imdbID=tt2224026&amp;type=movie&amp;
-    poster=http://image.tmdb.org/t/p/original/usFenYnk6mr8C62dB1MoAfSWMGR.jpg&amp;job_id=109
+    Save the details picked on the search result page (POST, CSRF protected).
 
-    args
+    form fields
     title - new movie title
-    year - new movie year
-    imdbID - new movie IMDB reference
+    year - new movie year (first four digits are kept, e.g. "2011-2019" -> 2011)
+    imdbID - new movie IMDB reference (or MusicBrainz release id)
     type - new movie type
-    poster - new movie poster URL
+    poster - new movie poster URL (http/https only)
     job_id - job to update
     """
-    #
-
-    job_id = request.args.get('job_id')
-    job = Job.query.get(job_id)
+    job_id = request.form.get('job_id')
+    job = _load_job_or_none(job_id)
+    if job is None:
+        flash("Job not found", "danger")
+        return redirect(url_for("route_jobs.view_jobs"))
     old_title = job.title
     old_year = job.year
     app.logger.debug(f"Old Title and Year: {old_title}, {old_year}")
 
-    app.logger.debug(f"New Title: {request.args.get('title')}")
-    new_title = clean_for_filename(request.args.get('title'))
+    raw_title = security.strip_control_chars(request.form.get('title'))
+    if not raw_title:
+        flash("Title can't be blank.", "danger")
+        return redirect(url_for("route_jobs.title_search", job_id=job.job_id))
+    year_match = re.match(r"\d{4}", security.strip_control_chars(request.form.get('year')))
+    new_year = year_match.group(0) if year_match else ""
+    new_type = security.strip_control_chars(request.form.get('type'))
+    new_id = security.strip_control_chars(request.form.get('imdbID'))
+    if not _TYPE_RE.match(new_type) or not _IMDB_ID_RE.match(new_id):
+        flash("The selected title has invalid details.", "danger")
+        return redirect(url_for("route_jobs.title_search", job_id=job.job_id))
+    new_poster = security.clean_poster_url(request.form.get('poster'))
+
+    app.logger.debug(f"New Title: {raw_title}")
+    new_title = clean_for_filename(raw_title)
     app.logger.debug(f"Cleaned New Title: {new_title}")
+    app.logger.debug(f"New Year: {new_year} Type: {new_type} IMDB: {new_id} Poster: {new_poster}")
+    if (_is_music_job(job) or new_type.lower() == "music") and music_brainz.is_release_mbid(new_id):
+        # Store the picked release with its own tracks, so abcde names the files
+        # from this release and not from the first automatic match.
+        try:
+            applied_title = music_brainz.apply_release(job, new_id)
+        except Exception as err:  # network or MusicBrainz errors: fall back below
+            app.logger.warning(f"Could not apply MusicBrainz release {new_id}: {err}")
+            db.session.rollback()
+            applied_title = ""
+        if applied_title:
+            flash(f'Title: {old_title} ({old_year}) was updated to {applied_title}', "success")
+            return redirect("/")
     job.title = job.title_manual = new_title
-
-    app.logger.debug(f"New Year: {request.args.get('year')}")
-    app.logger.debug(f"New Type: {request.args.get('type')}")
-    app.logger.debug(f"New IMDB: {request.args.get('imdbID')}")
-    app.logger.debug(f"New Poster: {request.args.get('poster')}")
-
-    job.year = job.year_manual = request.args.get('year')
-    new_type = request.args.get('type')
-    new_id = request.args.get('imdbID')
-    if _is_music_job(job) or str(new_type or "").lower() == "music":
+    job.year = job.year_manual = new_year
+    if _is_music_job(job) or new_type.lower() == "music":
         job.video_type = job.video_type_manual = "Music"
         job.crc_id = new_id
         job.imdb_id = job.imdb_id_manual = None
@@ -432,12 +469,12 @@ def updatetitle():
     else:
         job.video_type = job.video_type_manual = new_type
         job.imdb_id = job.imdb_id_manual = new_id
-    job.poster_url = job.poster_url_manual = request.args.get('poster')
+    job.poster_url = job.poster_url_manual = new_poster or None
 
     job.hasnicetitle = True
     db.session.commit()
     flash(f'Title: {old_title} ({old_year}) was updated to '
-          f'{request.args.get("title")} ({request.args.get("year")})', "success")
+          f'{new_title} ({new_year})', "success")
     return redirect("/")
 
 
@@ -477,7 +514,7 @@ def list_titles():
         )
         if not (search_results.get("Search") or []) and year:
             app.logger.debug("No MusicBrainz results with year. Trying without year")
-            flash(f"No search results found for {title} ({year})<br/> Trying without year", 'danger')
+            flash(f"No search results found for {title} ({year}). Trying without year.", 'danger')
             search_results = music_brainz.search_releases_for_ui(
                 title, "", getattr(job, "arm_version", None) or "unknown"
             )
@@ -486,7 +523,7 @@ def list_titles():
         if search_results is None or 'Error' in search_results or (
                 'Search' in search_results and len(search_results['Search']) < 1):
             app.logger.debug("No results found. Trying without year")
-            flash(f"No search results found for {title} ({year})<br/> Trying without year", 'danger')
+            flash(f"No search results found for {title} ({year}). Trying without year.", 'danger')
             search_results = ui_utils.metadata_selector("search", title, "")
 
     if search_results is None or 'Error' in search_results or (
@@ -494,6 +531,13 @@ def list_titles():
         flash(f"No search results found for {title}", 'danger')
     return render_template('list_titles.html', results=search_results or {"Search": []}, job_id=job_id,
                            form=form, title=title, year=year, is_music=_is_music_job(job))
+
+
+# /json modes that change state: POST only (Flask-WTF checks the CSRF token).
+POST_ONLY_JSON_MODES = frozenset({
+    'delete', 'abandon', 'restart', 'select_playlist', 'fixperms',
+    'send_item', 'change_job_params',
+})
 
 
 @route_jobs.route('/json', methods=['GET', 'POST'])
@@ -555,7 +599,7 @@ def feed_json():
             'results': {},
         }
         status = 401
-    elif mode == 'change_job_params' and request.method != 'POST':
+    elif mode in POST_ONLY_JSON_MODES and request.method != 'POST':
         return_json = {
             'success': False,
             'mode': mode,

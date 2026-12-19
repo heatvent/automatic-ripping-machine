@@ -177,10 +177,13 @@
             $("#fixPermsBtn").click(function () {
                 const href = $(this).data("href");
                 const msg = $("#fixPermsMsg");
-                $.get(href, function (data) {
+                $.post(href, function (data) {
                     msg.prop("hidden", false);
                     msg.text(data.success ? "Permissions updated" : (data.Error || data.error || "Request failed"));
-                }, "json");
+                }, "json").fail(function () {
+                    msg.prop("hidden", false);
+                    msg.text("Request failed");
+                });
             });
         });
     </script>

@@ -6,7 +6,10 @@
         Fill in the service you use. In Docker the default file is
         <code>/etc/arm/config/apprise.yaml</code>.
     </p>
-    <a class="btn btn-primary mb-3" href="testapprise">Send Test Notification</a>
+    <form method="post" action="/testapprise" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary mb-3">Send Test Notification</button>
+    </form>
     <form id="appriseCfg" name="appriseCfg" method="post" action=""
           data-read-only="{{ '1' if apprise_read_only else '0' }}">
         {{ form.hidden_tag() }}
@@ -18,7 +21,7 @@
             {{ setting_caption(k, setting_label(k)) }}
             <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}"
                    placeholder="unchanged"
-                   value="{{ v|mask_last }}" aria-describedby="{{ k }}"
+                   value="{{ v|mask_secret }}" aria-describedby="{{ k }}"
                    autocomplete="off"
                    {% if apprise_read_only %}
                      disabled="" title="apprise.yaml is read-only"

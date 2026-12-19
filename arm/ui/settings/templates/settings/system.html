@@ -38,7 +38,10 @@
         </section>
         <p class="text-muted">
             Live CPU, memory, storage, and hardware transcode support from this machine.
-            <a href="updatesysinfo">Refresh system information</a>
+            <form method="post" action="/updatesysinfo" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-link p-0 align-baseline">Refresh system information</button>
+            </form>
         </p>
         {% include 'settings/sysinfo.html' %}
     </div>

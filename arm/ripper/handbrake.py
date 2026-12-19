@@ -71,13 +71,15 @@ def build_handbrake_command(srcpath, filepathname, hb_preset, hb_args, logfile,
         cmd += "--main-feature "
 
     if hb_preset:
-        cmd += f"--preset \"{hb_preset}\" "
+        cmd += f"--preset {shlex.quote(str(hb_preset))} "
 
     if track_number is not None:
-        cmd += f"-t {track_number} "
+        cmd += f"-t {shlex.quote(str(track_number))} "
 
+    # HANDBRAKE_CLI and hb_args are the user's own command-line fragments
+    # (several options), so they stay unquoted; every path/name is quoted.
     cmd += f"{hb_args} " \
-           f">> {logfile} 2>&1"
+           f">> {shlex.quote(str(logfile))} 2>&1"
 
     return cmd
 

@@ -61,6 +61,13 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
 _secret_path = os.path.join(os.path.dirname(cfg.arm_config.get("DBFILE") or ""),
                             ".flask_secret_key")
 app.config['SECRET_KEY'] = load_or_create_secret_key(_secret_path)
+# Session cookie: not readable from JS, not sent on cross-site POSTs.
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = "Lax"
+app.config['REMEMBER_COOKIE_HTTPONLY'] = True
+app.config['REMEMBER_COOKIE_SAMESITE'] = "Lax"
+# Largest request body accepted (backup restore uploads are the biggest).
+app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024
 # Set the global Flask Login state, set to True will ignore any @login_required
 app.config['LOGIN_DISABLED'] = cfg.arm_config['DISABLE_LOGIN']
 app.logger.debug(f"Disable Login: {cfg.arm_config['DISABLE_LOGIN']}")

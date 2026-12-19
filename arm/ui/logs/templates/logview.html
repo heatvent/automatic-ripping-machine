@@ -35,6 +35,8 @@
         let stickToBottom = true;
         let sawContent = false;
         let stopped = false;
+        let etag = "";
+        let finished = false;
 
         window.addEventListener("pagehide", function () {
             stopped = true;
@@ -74,8 +76,14 @@
                 return;
             }
             inFlight = true;
-            fetch(url, { cache: "no-store", credentials: "same-origin" })
+            const headers = etag ? {"If-None-Match": etag} : {};
+            fetch(url, { cache: "no-store", credentials: "same-origin", headers: headers })
                 .then(function (response) {
+                    finished = response.headers.get("X-Log-Active") === "0";
+                    if (response.status === 304) {
+                        return null;
+                    }
+                    etag = response.headers.get("ETag") || "";
                     const type = (response.headers.get("content-type") || "").toLowerCase();
                     if (!response.ok || type.indexOf("text/plain") === -1) {
                         statusEl.textContent = "Could not load log"
@@ -101,6 +109,13 @@
                 })
                 .then(function () {
                     inFlight = false;
+                    // Stop once the job has finished and its final text is shown.
+                    if (finished) {
+                        if (live) {
+                            statusEl.textContent = "Job finished. Reload to check again.";
+                        }
+                        return;
+                    }
                     if (!stopped && (live || !sawContent)) {
                         window.setTimeout(refreshLog, pollMs);
                     }
