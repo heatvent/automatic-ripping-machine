@@ -58,11 +58,11 @@ class TestMusicPipeline(unittest.TestCase):
 class TestJobWorkflowStatus(unittest.TestCase):
     def test_movie_tools(self):
         job = SimpleNamespace(status="ripping", disctype="bluray", video_type="movie", config=None)
-        self.assertEqual(job_workflow_status(job), "MakeMKV")
+        self.assertEqual(job_workflow_status(job), "Ripping")
         job.status = "info"
-        self.assertEqual(job_workflow_status(job), "Identify")
+        self.assertEqual(job_workflow_status(job), "Identifying")
         job.status = "transcoding"
-        self.assertEqual(job_workflow_status(job), "HandBrake")
+        self.assertEqual(job_workflow_status(job), "Transcoding")
 
     def test_music_tools(self):
         job = SimpleNamespace(status="info", disctype="music", video_type="music", config=None)

@@ -227,16 +227,16 @@ function statusLabel(status, job) {
         return "Ripping";
     }
     if (key === "info") {
-        return "Identify";
+        return "Identifying";
     }
     if (key === "ripping") {
-        return "MakeMKV";
+        return "Ripping";
     }
     if (key === "transcoding") {
-        return "HandBrake";
+        return "Transcoding";
     }
     if (key === "waiting_transcode") {
-        return "Waiting for HandBrake";
+        return "Waiting to Transcode";
     }
     const mapped = STATUS_LABELS[key];
     if (mapped) {

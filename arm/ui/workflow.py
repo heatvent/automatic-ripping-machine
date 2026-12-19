@@ -96,31 +96,27 @@ def music_pipeline(settings=None):
 
 
 def job_workflow_status(job):
-    """Status label for Home/History. Movie jobs name the tool; CD rips use Ripping."""
+    """Status label for Home/History, in plain words."""
     if job is None:
         return ""
     status = str(getattr(job, "status", "") or "").lower()
     disc = str(getattr(job, "disctype", "") or "").lower()
     video = str(getattr(job, "video_type", "") or "").lower()
     is_music = disc == "music" or video == "music"
-    use_ffmpeg = False
-    config = getattr(job, "config", None)
-    if config is not None:
-        use_ffmpeg = bool(getattr(config, "USE_FFMPEG", False))
-    encoder = "FFmpeg" if use_ffmpeg else "HandBrake"
     if is_music:
         if status in ("info", "active"):
             return "Identifying"
         if status == "ripping":
             return "Ripping"
+    # Plain words on Home/History; the tool names (MakeMKV, HandBrake) are in the log.
     if status == "info":
-        return "Identify"
+        return "Identifying"
     if status == "ripping":
-        return "MakeMKV"
+        return "Ripping"
     if status == "transcoding":
-        return encoder
+        return "Transcoding"
     if status == "waiting_transcode":
-        return f"Waiting for {encoder}"
+        return "Waiting to Transcode"
     mapped = _STATUS_FALLBACK.get(status)
     if mapped:
         return mapped
