@@ -97,7 +97,9 @@ def build_selection_string(config=None):
             parts.append(f"-sel:audio&({lang}&havelossless)")
             if not include_core:
                 parts.append(f"-sel:audio&({lang}&core)")
-            parts.append(f"-sel:audio&({lang}&2)")
+            # No "drop the 2nd and later tracks" step: MakeMKV counts tracks by
+            # disc position, not quality, so a disc that lists Dolby Digital
+            # before TrueHD/DTS-HD would lose every track in this language.
         elif not include_core:
             parts.append(f"-sel:audio&({lang}&core)")
 
@@ -107,9 +109,11 @@ def build_selection_string(config=None):
     elif subs == "forced":
         parts.append(f"+sel:forced&({lang})")
     elif subs != "none":
-        parts.append(f"+sel:forced&({lang})")
+        # First full subtitle, then forced-only tracks added last so the
+        # "2nd and later" drop can never remove them.
         parts.append(f"+sel:subtitle&({lang})")
         parts.append(f"-sel:subtitle&({lang}&2)")
+        parts.append(f"+sel:forced&({lang})")
 
     return ",".join(parts)
 

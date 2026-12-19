@@ -20,8 +20,8 @@ from arm.config.makemkv_select import (  # noqa: E402
 DEFAULT_SELECTION = (
     "-sel:all,+sel:video,-sel:mvcvideo,+sel:audio&(eng),-sel:special,"
     "-sel:audio&(eng&havemulti),-sel:audio&(eng&havelossless),"
-    "-sel:audio&(eng&core),-sel:audio&(eng&2),+sel:forced&(eng),"
-    "+sel:subtitle&(eng),-sel:subtitle&(eng&2)"
+    "-sel:audio&(eng&core),"
+    "+sel:subtitle&(eng),-sel:subtitle&(eng&2),+sel:forced&(eng)"
 )
 
 
@@ -62,7 +62,12 @@ class TestBuildSelectionString(unittest.TestCase):
     def test_include_core_with_best_audio_omits_core_drop(self):
         selection = build_selection_string({"MKV_INCLUDE_CORE": "true"})
         self.assertNotIn("&core)", selection)
-        self.assertIn("-sel:audio&(eng&2)", selection)
+        self.assertNotIn("-sel:audio&(eng&2)", selection)
+
+    def test_forced_added_after_second_subtitle_drop(self):
+        parts = build_selection_string({}).split(",")
+        self.assertLess(parts.index("-sel:subtitle&(eng&2)"), parts.index("+sel:forced&(eng)"))
+        self.assertEqual(parts[-1], "+sel:forced&(eng)")
 
     def test_keep_commentary_when_disabled(self):
         selection = build_selection_string({"MKV_EXCLUDE_COMMENTARY": "false"})
