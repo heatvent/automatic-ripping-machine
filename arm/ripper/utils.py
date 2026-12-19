@@ -209,17 +209,19 @@ def dir_is_empty(path):
 
 
 def _mount_fstype(path):
-    """File system type of the mount whose mount point is exactly ``path``, or None."""
+    """File system type of the mount that holds ``path`` (longest mount point), or None."""
     target = os.path.normpath(str(path))
-    found = None
+    best, found = -1, None
     try:
         with open("/proc/self/mountinfo", encoding="utf-8") as handle:
             for line in handle:
                 fields = line.split()
                 if " - " not in line or len(fields) < 5:
                     continue
-                mount_point = fields[4].replace("\\040", " ")
-                if os.path.normpath(mount_point) == target:
+                mount_point = os.path.normpath(fields[4].replace("\\040", " "))
+                inside = target == mount_point or target.startswith(mount_point.rstrip("/") + "/")
+                if inside and len(mount_point) >= best:
+                    best = len(mount_point)
                     found = line.split(" - ", 1)[1].split()[0]
     except OSError:
         return None
@@ -243,7 +245,7 @@ def movies_path():
         return None
     fstype = _mount_fstype(path)
     if fstype not in _NETWORK_FS:
-        logging.warning(f"MOVIES_PATH {path} is not a mounted network share ({fstype or 'not mounted'}); "
+        logging.warning(f"MOVIES_PATH {path} is not on a mounted share ({fstype or 'not mounted'}); "
                         "using COMPLETED_PATH/movies.")
         return None
     return path

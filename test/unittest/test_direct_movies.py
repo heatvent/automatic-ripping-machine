@@ -63,10 +63,14 @@ class TestMoviesPath(unittest.TestCase):
             self.assertIsNone(utils.direct_raw_base(make_job(method="backup")))
 
     def test_mountinfo_parsing(self):
-        line = ("36 25 0:45 / /mnt/plex\\040movies rw,relatime - cifs //plex/Movies rw\n")
-        with mock.patch("builtins.open", mock.mock_open(read_data=line)):
+        data = ("1 0 0:1 / / rw - overlay overlay rw\n"
+                "36 25 0:45 / /mnt/plex\\040movies rw,relatime - cifs //plex/Movies rw\n"
+                "40 25 0:50 / /mnt/hgfs/completed rw - fuse.vmhgfs-fuse vmhgfs-fuse rw\n")
+        with mock.patch("builtins.open", mock.mock_open(read_data=data)):
             self.assertEqual(utils._mount_fstype("/mnt/plex movies"), "cifs")
-            self.assertIsNone(utils._mount_fstype("/mnt/other"))
+            self.assertEqual(utils._mount_fstype("/mnt/hgfs/completed/movies"), "fuse.vmhgfs-fuse")
+            self.assertEqual(utils._mount_fstype("/mnt/hgfs/completedX"), "overlay")
+            self.assertEqual(utils._mount_fstype("/mnt/other"), "overlay")
 
 
 class TestEmptyFolderReuse(unittest.TestCase):
