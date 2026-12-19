@@ -24,11 +24,19 @@ from arm.config.makemkv_select import (
     apply_default_selection,
     choose_main_feature_track,
     find_similar_movie_titles,
+    format_hms,
     format_playlist_warning,
+    format_version_choice,
+    main_title_ask_seconds,
+    main_title_pick_mode,
+    pick_main_title,
+    should_ask_main_title,
+    version_candidates,
 )
 from arm.models import SystemDrives
 from arm.models.job import JobState
 from arm.ripper import utils
+from arm.ripper.official_runtime import lookup_runtime_minutes
 from arm.ripper.utils import notify
 from arm.ui import db
 
@@ -689,17 +697,21 @@ def makemkv_mkv(job, rawpath):
         return
     # route to ripping functions.
     if job.config.MAINFEATURE:
-        track = choose_main_feature_track(list(job.tracks))
-        if track is None:
+        selected = select_main_title(job)
+        if not selected:
             raise utils.RipperException("Main Feature Only is on, but MakeMKV found no titles")
-        track.main_feature = True
-        db.session.commit()
-        logging.info(
-            "Trying to find mainfeature (sorting by chapters desc, filesize desc, "
-            f"length desc, track_number asc). Picked title {track.track_number} "
-            f"({track.length}s, {track.chapters} chapters, {track.filesize} bytes)"
-        )
-        rip_mainfeature(job, track, rawpath)
+        if len(selected) == 1:
+            track = selected[0]
+            track.main_feature = True
+            db.session.commit()
+            rip_mainfeature(job, track, rawpath)
+        else:
+            # The user picked several versions: keep every file (main + extras)
+            # instead of moving only the largest one.
+            job.config.MAINFEATURE = False
+            db.session.commit()
+            logging.info("Main title: several titles picked; keeping all of them for this job")
+            process_single_tracks(job, rawpath, "manual")
     elif mode == 'manual':  # Run if mode is manual, user selects tracks
         # Set job status to waiting
         job.status = JobState.VIDEO_WAITING.value
@@ -1210,6 +1222,133 @@ def wait_for_playlist_choice(job, similar_tracks):
         return [suggested]
     fallback = Track.query.filter(Track.job_id == job.job_id, Track.track_id.in_(similar_ids)).all()
     return fallback[:1]
+
+
+def _uses_runtime_pick(job):
+    """New main-title rules apply to identified movies only."""
+    return str(getattr(job, "video_type", "") or "").lower() == "movie"
+
+
+def official_runtime_for_job(job):
+    """OMDb/TMDb runtime in minutes for the job's IMDb id (cached on the job)."""
+    cached = getattr(job, "official_runtime", None)
+    if cached:
+        return cached
+    imdb_id = getattr(job, "imdb_id", None)
+    if not imdb_id:
+        return None
+    minutes = lookup_runtime_minutes(imdb_id, cfg.arm_config)
+    if minutes:
+        try:
+            utils.database_updater({"official_runtime": minutes}, job)
+        except Exception as error:  # noqa: BLE001 - storing is optional
+            logging.debug(f"Could not store official runtime: {error}")
+    return minutes
+
+
+def job_detail_url(job):
+    """Link to the job page for notifications."""
+    base = str(cfg.arm_config.get("UI_BASE_URL") or "").rstrip("/")
+    if not base:
+        try:
+            port = job.config.WEBSERVER_PORT
+        except AttributeError:
+            port = cfg.arm_config.get("WEBSERVER_PORT", 8080)
+        base = f"http://{utils.check_ip()}:{port}"
+    return f"{base}/jobdetail?job_id={job.job_id}"
+
+
+def select_main_title(job):
+    """Main Feature pick for MKV rips. Returns the title(s) to rip.
+
+    Movies: closest to the OMDb/TMDb runtime (MAIN_TITLE_PICK runtime), the
+    longest title (longest) or most chapters (chapters). When movie-length
+    titles differ by more than 4 minutes, ask on Home for up to
+    MAIN_TITLE_ASK_SECONDS. Anything else keeps the old chapters heuristic.
+    """
+    tracks = list(job.tracks) if job.tracks is not None else []
+    if not tracks:
+        return []
+    mode = main_title_pick_mode(cfg.arm_config.get("MAIN_TITLE_PICK"))
+    if not _uses_runtime_pick(job) or (mode == "runtime" and not getattr(job, "imdb_id", None)):
+        track = choose_main_feature_track(tracks)
+        logging.info(
+            f"Main title: picked title {track.track_number} by chapters "
+            f"({format_hms(track.length)}, {track.chapters} chapters, {track.filesize} bytes); "
+            "no runtime rule (not an identified movie or no IMDb id)"
+        )
+        return [track]
+    runtime = official_runtime_for_job(job)
+    minlength = _job_minlength(job)
+    maxlength = getattr(job.config, "MAXLENGTH", None)
+    track, reason = pick_main_title(tracks, runtime, mode, minlength, maxlength)
+    candidates = version_candidates(tracks, runtime, minlength, maxlength)
+    ask_seconds = main_title_ask_seconds(cfg.arm_config.get("MAIN_TITLE_ASK_SECONDS"))
+    logging.info(
+        f"Main title: mode {mode}, official runtime "
+        f"{f'{runtime} min' if runtime else 'unknown'}, candidates "
+        + (", ".join(f"{item.track_number} ({format_hms(item.length)})" for item in candidates) or "none")
+    )
+    if should_ask_main_title(candidates, ask_seconds):
+        if track not in candidates:
+            candidates = [track] + candidates
+        return wait_for_main_title_choice(job, candidates, track, reason, runtime, ask_seconds)
+    logging.info(
+        f"Main title: picked title {track.track_number} ({format_hms(track.length)}, "
+        f"{track.chapters} chapters, {track.filesize} bytes) - {reason}"
+    )
+    return [track]
+
+
+def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait_seconds):
+    """Pause on Home (same picker as playlist clones) until the user picks a version."""
+    from arm.models.track import Track
+
+    candidate_ids = {getattr(track, "track_id", None) for track in candidates}
+    for track in list(job.tracks or []):
+        track.process = getattr(track, "track_id", None) in candidate_ids
+        track.main_feature = getattr(track, "track_id", None) == getattr(suggested, "track_id", None)
+    db.session.commit()
+    utils.database_updater({
+        "status": JobState.PLAYLIST_WAIT.value,
+        "manual_start": False,
+    }, job)
+    body = format_version_choice(candidates, suggested, runtime, wait_seconds, job_detail_url(job))
+    notify(job, "Pick the movie version", body)
+    logging.info(
+        f"Main title: {len(candidates)} versions differ by more than 4 minutes; waiting up to "
+        f"{wait_seconds}s for a pick (suggested title {suggested.track_number}: {reason})"
+    )
+    elapsed = 0
+    interval = 5
+    while elapsed < wait_seconds:
+        sleep(interval)
+        elapsed += interval
+        db.session.refresh(job)
+        if job.status == JobState.FAILURE.value:
+            raise utils.RipperException("Job abandoned while waiting for a main title pick")
+        if job.manual_start:
+            selected = Track.query.filter_by(job_id=job.job_id, process=True).all()
+            if selected:
+                logging.info(
+                    "Main title: user choice for job %s: title %s",
+                    job.job_id,
+                    ",".join(str(track.track_number) for track in selected),
+                )
+                utils.database_updater({"status": JobState.VIDEO_RIPPING.value}, job)
+                return selected
+            break
+    logging.info(
+        f"Main title: no pick within {wait_seconds}s (timeout); using title "
+        f"{suggested.track_number} - {reason}"
+    )
+    db.session.refresh(suggested)
+    for track in list(job.tracks or []):
+        track.process = track.track_id == suggested.track_id
+        track.main_feature = track.process
+    db.session.commit()
+    utils.database_updater({"status": JobState.VIDEO_RIPPING.value}, job)
+    return [suggested]
 
 
 def convert_to_seconds(hms_value):

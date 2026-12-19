@@ -153,6 +153,11 @@ ENUM_SETTING_CHOICES = {
         ("all", "All in this language"),
         ("none", "None"),
     ),
+    "MAIN_TITLE_PICK": (
+        ("runtime", "Closest to official runtime"),
+        ("longest", "Longest (extended cut)"),
+        ("chapters", "Most chapters (old rule)"),
+    ),
     "MKV_SUBTITLES": (
         ("one_plus_forced", "One + forced"),
         ("all", "All in this language"),

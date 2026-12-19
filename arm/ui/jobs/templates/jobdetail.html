@@ -65,7 +65,7 @@
                         </div>
                         {% endif %}
                         {% if jobs.status == 'waiting_playlist' %}
-                        <div class="alert alert-warning mb-0" role="status">Pick a title on Home, or check titles below and click Update. ARM will use the suggested title in five minutes if you do nothing.</div>
+                        <div class="alert alert-warning mb-0" role="status">Pick a title on Home, or check titles below and click Update. ARM will use the suggested title when the wait ends if you do nothing.</div>
                         {% endif %}
                         {% if jobs.errors %}
                         <div class="alert alert-warning mb-0" role="status">{{ jobs.errors }}</div>

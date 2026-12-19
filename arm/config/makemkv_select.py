@@ -287,3 +287,235 @@ def format_playlist_warning(similar_tracks, mainfeature=False):
             " Without Main Feature Only, ARM may rip every matching title."
         )
     return message
+
+
+# --- Main-title choice by official runtime ---------------------------------
+
+MAIN_TITLE_PICK_DEFAULT = "runtime"
+MAIN_TITLE_PICK_MODES = ("runtime", "longest", "chapters")
+MAIN_TITLE_ASK_DEFAULT = 600
+RUNTIME_TOLERANCE_FLOOR = 240  # seconds
+RUNTIME_TOLERANCE_RATIO = 0.03
+VERSION_GAP_SECONDS = 240
+VERSION_MIN_RATIO = 0.75
+_RUNTIME_HM_RE = re.compile(r"(\d+)\s*h(?:ours?|rs?)?\.?\s*(?:(\d+)\s*m)?", re.IGNORECASE)
+_RUNTIME_MIN_RE = re.compile(r"(\d+)")
+
+
+def main_title_pick_mode(value):
+    """Normalise the MAIN_TITLE_PICK setting (unknown values mean the default)."""
+    mode = str(value or "").strip().lower()
+    return mode if mode in MAIN_TITLE_PICK_MODES else MAIN_TITLE_PICK_DEFAULT
+
+
+def main_title_ask_seconds(value):
+    """Normalise MAIN_TITLE_ASK_SECONDS: an int >= 0, default 600."""
+    if value is None or str(value).strip() == "":
+        return MAIN_TITLE_ASK_DEFAULT
+    try:
+        return max(0, int(str(value).strip()))
+    except (TypeError, ValueError):
+        return MAIN_TITLE_ASK_DEFAULT
+
+
+def parse_runtime_minutes(value):
+    """Minutes from OMDb ("148 min"), TMDb (148) or "2h 28min"; None if unknown."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        minutes = int(value)
+        return minutes if minutes > 0 else None
+    text = str(value).strip()
+    if not text or text.upper() == "N/A":
+        return None
+    match = _RUNTIME_HM_RE.search(text)
+    if match:
+        minutes = int(match.group(1)) * 60 + int(match.group(2) or 0)
+        return minutes if minutes > 0 else None
+    match = _RUNTIME_MIN_RE.search(text)
+    if not match:
+        return None
+    minutes = int(match.group(1))
+    return minutes if minutes > 0 else None
+
+
+def runtime_tolerance_seconds(runtime_minutes):
+    """How far a title may be from the official runtime and still match."""
+    try:
+        seconds = int(runtime_minutes) * 60
+    except (TypeError, ValueError):
+        return RUNTIME_TOLERANCE_FLOOR
+    return max(RUNTIME_TOLERANCE_FLOOR, int(seconds * RUNTIME_TOLERANCE_RATIO))
+
+
+def matches_runtime(track, runtime_minutes):
+    """True when the title's length is within tolerance of the official runtime."""
+    if not runtime_minutes:
+        return False
+    diff = abs(track_length_seconds(track) - int(runtime_minutes) * 60)
+    return diff <= runtime_tolerance_seconds(runtime_minutes)
+
+
+def _length_window(minlength, maxlength):
+    try:
+        low = int(minlength or 0)
+    except (TypeError, ValueError):
+        low = 0
+    try:
+        high = int(maxlength) if maxlength not in (None, "") else None
+    except (TypeError, ValueError):
+        high = None
+    if high is not None and high <= 0:
+        high = None
+    return low, high
+
+
+def main_title_candidates(tracks, minlength=0, maxlength=None):
+    """Titles inside the MINLENGTH..MAXLENGTH window."""
+    low, high = _length_window(minlength, maxlength)
+    out = []
+    for track in tracks or []:
+        length = track_length_seconds(track)
+        if length < low:
+            continue
+        if high is not None and length > high:
+            continue
+        out.append(track)
+    return out
+
+
+def _longest_key(track):
+    try:
+        number = int(getattr(track, "track_number", 0) or 0)
+    except (TypeError, ValueError):
+        number = 0
+    return (
+        track_length_seconds(track),
+        _int_attr(track, "chapters"),
+        _int_attr(track, "filesize"),
+        -number,
+    )
+
+
+def pick_main_title(tracks, runtime_minutes=None, mode=MAIN_TITLE_PICK_DEFAULT,
+                    minlength=0, maxlength=None):
+    """Choose the main title. Returns ``(track, reason)``.
+
+    ``runtime``: title closest to the official runtime when one is within
+    tolerance. ``longest``: the longest title in the length window (extended or
+    director's cut). ``chapters``, or no runtime match: the old heuristic
+    (most chapters, then largest, then longest) over every title.
+    """
+    tracks = list(tracks or [])
+    mode = main_title_pick_mode(mode)
+    candidates = main_title_candidates(tracks, minlength, maxlength)
+    if mode == "longest" and candidates:
+        track = max(candidates, key=_longest_key)
+        return track, (
+            f"longest title in the length window ({format_hms(track_length_seconds(track))})"
+        )
+    if mode == "runtime" and runtime_minutes and candidates:
+        target = int(runtime_minutes) * 60
+        closest = min(
+            candidates,
+            key=lambda item: (abs(track_length_seconds(item) - target),
+                              tuple(-part for part in main_feature_sort_key(item))),
+        )
+        diff = abs(track_length_seconds(closest) - target)
+        tolerance = runtime_tolerance_seconds(runtime_minutes)
+        if diff <= tolerance:
+            return closest, (
+                f"closest to the official runtime of {int(runtime_minutes)} min "
+                f"({format_hms(track_length_seconds(closest))}, off by {format_hms(diff)})"
+            )
+        fallback = choose_main_feature_track(tracks)
+        return fallback, (
+            f"chapters fallback: no title within {format_hms(tolerance)} of the official "
+            f"runtime of {int(runtime_minutes)} min (most chapters, then largest, then longest)"
+        )
+    track = choose_main_feature_track(tracks)
+    if mode == "runtime" and runtime_minutes:
+        why = "chapters fallback: no titles in the length window"
+    elif mode == "runtime":
+        why = "chapters fallback: official runtime unknown"
+    elif mode == "longest":
+        why = "chapters fallback: no titles in the length window"
+    else:
+        why = "chapters"
+    return track, f"{why} (most chapters, then largest, then longest)"
+
+
+def version_candidates(tracks, runtime_minutes=None, minlength=0, maxlength=None):
+    """Movie-length titles that could be different cuts of the film.
+
+    Titles in the length window that are at least 75% of the official runtime
+    (or of the longest title when the runtime is unknown), so featurettes don't
+    count. Sorted by title number.
+    """
+    window = main_title_candidates(tracks, minlength, maxlength)
+    if not window:
+        return []
+    if runtime_minutes:
+        reference = int(runtime_minutes) * 60
+    else:
+        reference = max(track_length_seconds(track) for track in window)
+    floor = int(reference * VERSION_MIN_RATIO)
+    out = [track for track in window if track_length_seconds(track) >= floor]
+
+    def number(track):
+        try:
+            return int(getattr(track, "track_number", 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+    return sorted(out, key=number)
+
+
+def should_ask_main_title(candidates, ask_seconds):
+    """Ask the user when two or more candidates differ by more than 4 minutes."""
+    if not ask_seconds or ask_seconds <= 0:
+        return False
+    lengths = [track_length_seconds(track) for track in candidates or []]
+    if len(lengths) < 2:
+        return False
+    return max(lengths) - min(lengths) > VERSION_GAP_SECONDS
+
+
+def format_filesize(value):
+    """Human size like 32.5 GB."""
+    try:
+        size = float(value or 0)
+    except (TypeError, ValueError):
+        size = 0.0
+    units = ("B", "KB", "MB", "GB", "TB")
+    index = 0
+    while size >= 1024 and index < len(units) - 1:
+        size /= 1024
+        index += 1
+    return f"{size:.0f} {units[index]}" if index == 0 else f"{size:.1f} {units[index]}"
+
+
+def format_version_choice(candidates, suggested=None, runtime_minutes=None,
+                          wait_seconds=0, job_url=""):
+    """Notification body listing each candidate title."""
+    lines = ["This disc has more than one movie-length title (for example "
+             "theatrical and extended cuts)."]
+    if runtime_minutes:
+        lines.append(f"Official runtime: {int(runtime_minutes)} min.")
+    for track in candidates:
+        notes = []
+        if matches_runtime(track, runtime_minutes):
+            notes.append("matches official runtime")
+        if suggested is not None and track is suggested:
+            notes.append("suggested")
+        note = f" ({', '.join(notes)})" if notes else ""
+        lines.append(
+            f"Title {getattr(track, 'track_number', '?')}: "
+            f"{format_hms(track_length_seconds(track))}, "
+            f"{format_filesize(getattr(track, 'filesize', 0))}, "
+            f"{_int_attr(track, 'chapters')} chapters{note}"
+        )
+    minutes = max(1, int(wait_seconds or 0) // 60)
+    lines.append(f"Pick one on the ARM Home page, or ARM rips the suggested title in {minutes} min.")
+    if job_url:
+        lines.append(job_url)
+    return "\n".join(lines)

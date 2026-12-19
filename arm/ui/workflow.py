@@ -44,7 +44,13 @@ def movie_pipeline(settings):
 
     identify = "Identify the title (OMDb or TMDb)."
     if main:
-        tracks = "Pick one main title (longest/largest playlist)."
+        pick = str(settings.get("MAIN_TITLE_PICK") or "runtime").strip().lower()
+        if pick == "longest":
+            tracks = "Pick one main title (longest, for extended cuts)."
+        elif pick == "chapters":
+            tracks = "Pick one main title (most chapters, then largest)."
+        else:
+            tracks = "Pick one main title (closest to the official runtime)."
     else:
         tracks = "Rip titles inside the min/max length window."
     if method == "backup":

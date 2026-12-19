@@ -20,6 +20,7 @@ from arm.config.makemkv_select import (
     choose_main_feature_track,
     find_similar_movie_titles,
     format_hms,
+    matches_runtime,
 )
 import arm.config.config as cfg
 from arm.models.config import Config
@@ -42,13 +43,28 @@ def _job_minlength(job):
         return 0
 
 
+def _suggested_track(candidates):
+    """The title the ripper marked as main feature, else the chapters guess."""
+    for track in candidates:
+        if track.main_feature:
+            return track
+    return choose_main_feature_track(candidates)
+
+
+def playlist_pick_reason(job):
+    """'clones' for repeated playlists, 'versions' for different cuts."""
+    tracks = list(job.tracks) if job.tracks is not None else []
+    return "clones" if find_similar_movie_titles(tracks, _job_minlength(job)) else "versions"
+
+
 def playlist_picks_for_job(job):
-    """Titles ARM thinks are playlist clones, for the Home picker."""
+    """Titles to choose from on Home (playlist clones or movie versions)."""
     tracks = list(job.tracks) if job.tracks is not None else []
     similar = find_similar_movie_titles(tracks, _job_minlength(job))
     if not similar:
         similar = [track for track in tracks if track.process] or tracks
-    suggested = choose_main_feature_track(similar)
+    suggested = _suggested_track(similar)
+    runtime = getattr(job, "official_runtime", None)
     picks = []
     for track in similar:
         suggested_match = (
@@ -62,6 +78,7 @@ def playlist_picks_for_job(job):
             "chapters": int(track.chapters or 0),
             "filesize": int(track.filesize or 0),
             "suggested": bool(suggested_match),
+            "runtime_match": bool(matches_runtime(track, runtime)),
             "process": bool(track.process),
         })
     return picks
@@ -86,12 +103,15 @@ def select_playlist(job_id, track=""):
         json_return["error"] = "Job is not waiting for a playlist pick"
         return json_return
     similar = find_similar_movie_titles(list(job.tracks or []), _job_minlength(job))
+    if not similar:
+        # Movie-version pick: the ripper marked the candidate titles.
+        similar = [item for item in job.tracks or [] if item.process]
     choice = str(track or "").strip().lower()
     wanted = set()
     if choice in {"all", "similar"}:
         wanted = {str(item.track_number) for item in similar}
     elif choice in {"", "suggested"}:
-        suggested = choose_main_feature_track(similar or list(job.tracks or []))
+        suggested = _suggested_track(similar or list(job.tracks or []))
         if suggested is not None:
             wanted = {str(suggested.track_number)}
     else:
@@ -158,6 +178,7 @@ def get_x_jobs(job_status):
                 job_results[i]["poster_url"] = cover
         if j.status == JobState.PLAYLIST_WAIT.value:
             job_results[i]["playlist_picks"] = playlist_picks_for_job(j)
+            job_results[i]["playlist_reason"] = playlist_pick_reason(j)
         i += 1
     if jobs:
         app.logger.debug("jobs  - we have " + str(len(job_results)) + " jobs")

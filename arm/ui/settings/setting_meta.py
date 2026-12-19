@@ -71,6 +71,8 @@ SETTING_LABELS = {
     "FFMPEG_LOCAL": "Local FFmpeg Program",
     "USE_FFMPEG": "Use FFmpeg Instead of HandBrake",
     "MAINFEATURE": "Main Title Only",
+    "MAIN_TITLE_PICK": "Main Title Pick",
+    "MAIN_TITLE_ASK_SECONDS": "Ask Which Version (s)",
     "HB_ARGS_DVD": "Extra DVD Arguments",
     "HB_ARGS_BD": "Extra Blu-ray Arguments",
     "EMBY_REFRESH": "Refresh Emby Library",
@@ -153,7 +155,8 @@ RIPPER_SETTING_GROUPS = (
         "TMDB_API_KEY", "ARM_API_KEY",
     )),
     ("tracks", "Tracks to Rip", (
-        "MINLENGTH", "MAXLENGTH", "MAINFEATURE", "PREVENT_99",
+        "MINLENGTH", "MAXLENGTH", "MAINFEATURE", "MAIN_TITLE_PICK",
+        "MAIN_TITLE_ASK_SECONDS", "PREVENT_99",
         "ARM_CHECK_UDF", "RIP_POSTER", "DATA_RIP_PARAMETERS",
     )),
     ("rip", "Rip with MakeMKV", (
@@ -216,7 +219,7 @@ NONEMPTY_SETTING_KEYS = frozenset({
 })
 
 INTEGER_SETTING_KEYS = frozenset({
-    "MINLENGTH", "MAXLENGTH", "MANUAL_WAIT_TIME",
+    "MINLENGTH", "MAXLENGTH", "MANUAL_WAIT_TIME", "MAIN_TITLE_ASK_SECONDS",
     "MAX_CONCURRENT_TRANSCODES", "MAX_CONCURRENT_MAKEMKVINFO",
     "WEBSERVER_PORT", "LOGLIFE", "EMBY_PORT",
 })

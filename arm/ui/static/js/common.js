@@ -284,18 +284,26 @@ function playlistPickerHtml(job, idsplit) {
     const jobId = escapeHtml(idsplit[1]);
     let rows = picks.map(function (pick) {
         const suggested = pick.suggested ? " <span class=\"playlist-suggested\">suggested</span>" : "";
+        const runtime = pick.runtime_match ? " <span class=\"playlist-suggested\">matches official runtime</span>" : "";
         const track = escapeHtml(pick.track_number);
         return `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="${track}">
-            Title ${track} · ${escapeHtml(pick.length_hms || "")} · ${Number(pick.chapters) || 0} ch · ${formatBytes(pick.filesize)}${suggested}
+            Title ${track} · ${escapeHtml(pick.length_hms || "")} · ${Number(pick.chapters) || 0} ch · ${formatBytes(pick.filesize)}${runtime}${suggested}
         </button>`;
     }).join("");
     if (!rows) {
         rows = `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="suggested">Use suggested title</button>`;
     }
+    const versions = job.playlist_reason === "versions";
+    const runtimeNote = (versions && Number(job.official_runtime) > 0)
+        ? ` Official runtime: ${Number(job.official_runtime)} min.` : "";
+    const label = versions
+        ? `This disc has more than one version of the movie (for example theatrical and extended).${runtimeNote} Pick a title, or ARM will rip the suggested one when the wait ends.`
+        : "This disc repeats the movie playlist. Pick a title, or ARM will use the suggested one in five minutes.";
+    const allLabel = versions ? "Rip all of these titles" : "Rip all similar titles";
     return `<div class="playlist-picker" id="jobId${escapeHtml(job.job_id)}_playlist">
-        <div class="playlist-picker-label">This disc repeats the movie playlist. Pick a title, or ARM will use the suggested one in five minutes.</div>
+        <div class="playlist-picker-label">${escapeHtml(label)}</div>
         <div class="btn-group-vertical job-actions playlist-picks">${rows}
-            <button type="button" class="btn btn-sm btn-secondary playlist-pick" data-job="${jobId}" data-track="all">Rip all similar titles</button>
+            <button type="button" class="btn btn-sm btn-secondary playlist-pick" data-job="${jobId}" data-track="all">${allLabel}</button>
         </div>
     </div>`;
 }
