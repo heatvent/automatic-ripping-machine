@@ -298,15 +298,22 @@ function playlistPickerHtml(job, idsplit) {
     const picks = Array.isArray(job.playlist_picks) ? job.playlist_picks : [];
     const jobId = escapeHtml(idsplit[1]);
     let rows = picks.map(function (pick) {
-        const suggested = pick.suggested ? " <span class=\"playlist-suggested\">suggested</span>" : "";
-        const runtime = pick.runtime_match ? " <span class=\"playlist-suggested\">matches official runtime</span>" : "";
+        const notes = [];
+        if (pick.runtime_match) {
+            notes.push("Matches Official Runtime");
+        }
+        if (pick.suggested) {
+            notes.push("Suggested");
+        }
+        const noteLine = notes.length
+            ? `<span class="playlist-suggested d-block">${escapeHtml(notes.join(" · "))}</span>` : "";
         const track = escapeHtml(pick.track_number);
         return `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="${track}">
-            Title ${track} · ${escapeHtml(pick.length_hms || "")} · ${Number(pick.chapters) || 0} ch · ${formatBytes(pick.filesize)}${runtime}${suggested}
+            <span class="d-block">Title ${track} · ${escapeHtml(pick.length_hms || "")} · ${Number(pick.chapters) || 0} ch · ${formatBytes(pick.filesize)}</span>${noteLine}
         </button>`;
     }).join("");
     if (!rows) {
-        rows = `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="suggested">Use suggested title</button>`;
+        rows = `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="suggested">Use Suggested Title</button>`;
     }
     const versions = job.playlist_reason === "versions";
     const runtimeNote = (versions && Number(job.official_runtime) > 0)
@@ -314,7 +321,7 @@ function playlistPickerHtml(job, idsplit) {
     const label = versions
         ? `This disc has more than one version of the movie (for example theatrical and extended).${runtimeNote} Pick a title, or ARM will rip the suggested one when the wait ends.`
         : "This disc repeats the movie playlist. Pick a title, or ARM will use the suggested one in five minutes.";
-    const allLabel = versions ? "Rip all of these titles" : "Rip all similar titles";
+    const allLabel = versions ? "Rip All of These Titles" : "Rip All Similar Titles";
     const suggestedPick = picks.find(function (pick) { return pick.suggested; });
     const deadline = Number(job.pick_deadline) || 0;
     const countdown = deadline > 0
