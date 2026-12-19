@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ DEFAULT_SELECTION = (
     "-sel:all,+sel:video,-sel:mvcvideo,+sel:audio&(eng),-sel:special,"
     "-sel:audio&(eng&havemulti),-sel:audio&(eng&havelossless),"
     "-sel:audio&(eng&core),"
-    "+sel:subtitle&(eng),-sel:subtitle&(eng&2),+sel:forced&(eng)"
+    "+sel:subtitle&(eng),+sel:forced&(eng)"
 )
 
 
@@ -42,7 +43,7 @@ class TestBuildSelectionString(unittest.TestCase):
         self.assertEqual(
             selection,
             "-sel:all,+sel:video,-sel:mvcvideo,+sel:audio&(spa),-sel:special,"
-            "+sel:forced&(spa)",
+            "+sel:subtitle&(spa),+sel:forced&(spa)",
         )
         self.assertNotIn("core", selection)
         self.assertNotIn("havemulti", selection)
@@ -64,10 +65,12 @@ class TestBuildSelectionString(unittest.TestCase):
         self.assertNotIn("&core)", selection)
         self.assertNotIn("-sel:audio&(eng&2)", selection)
 
-    def test_forced_added_after_second_subtitle_drop(self):
-        parts = build_selection_string({}).split(",")
-        self.assertLess(parts.index("-sel:subtitle&(eng&2)"), parts.index("+sel:forced&(eng)"))
-        self.assertEqual(parts[-1], "+sel:forced&(eng)")
+    def test_no_track_number_tokens(self):
+        # MakeMKV rejects "Nth track" tokens such as (eng&2): "Invalid token".
+        for subs in ("one_plus_forced", "one", "forced", "all"):
+            selection = build_selection_string({"MKV_SUBTITLES": subs})
+            self.assertIsNone(re.search(r"&\d", selection), selection)
+            self.assertTrue(selection.endswith("+sel:subtitle&(eng),+sel:forced&(eng)"))
 
     def test_keep_commentary_when_disabled(self):
         selection = build_selection_string({"MKV_EXCLUDE_COMMENTARY": "false"})

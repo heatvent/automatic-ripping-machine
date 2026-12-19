@@ -193,6 +193,99 @@ def convert_job_type(video_type):
     return type_sub_folder
 
 
+# Files that don't make a folder "used" (Windows/macOS/Plex leave these behind).
+_IGNORABLE_DIR_ENTRIES = {".ds_store", "thumbs.db", "desktop.ini", ".plexignore"}
+INCOMING_DIR = ".arm-incoming"
+_NETWORK_FS = {"cifs", "smb3", "smbfs", "nfs", "nfs4", "fuse.vmhgfs-fuse", "fuse.sshfs", "9p", "virtiofs"}
+
+
+def dir_is_empty(path):
+    """True if ``path`` is a folder with nothing in it worth keeping."""
+    try:
+        entries = os.listdir(path)
+    except OSError:
+        return False
+    return all(entry.lower() in _IGNORABLE_DIR_ENTRIES for entry in entries)
+
+
+def _mount_fstype(path):
+    """File system type of the mount whose mount point is exactly ``path``, or None."""
+    target = os.path.normpath(str(path))
+    found = None
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8") as handle:
+            for line in handle:
+                fields = line.split()
+                if " - " not in line or len(fields) < 5:
+                    continue
+                mount_point = fields[4].replace("\\040", " ")
+                if os.path.normpath(mount_point) == target:
+                    found = line.split(" - ", 1)[1].split()[0]
+    except OSError:
+        return None
+    return found
+
+
+def movies_path():
+    """MOVIES_PATH when it is set and its network share is mounted, else None.
+
+    MOVIES_PATH is the movie library folder on a network share (for example
+    the Plex PC's Movies share). If the share is not mounted, ARM falls back
+    to COMPLETED_PATH/movies so nothing lands on the VM's own disk.
+    """
+    path = str(cfg.arm_config.get("MOVIES_PATH") or "").strip()
+    if not path:
+        return None
+    try:
+        os.listdir(path)  # wakes an automount
+    except OSError as error:
+        logging.warning(f"MOVIES_PATH {path} is not reachable ({error}); using COMPLETED_PATH/movies.")
+        return None
+    fstype = _mount_fstype(path)
+    if fstype not in _NETWORK_FS:
+        logging.warning(f"MOVIES_PATH {path} is not a mounted network share ({fstype or 'not mounted'}); "
+                        "using COMPLETED_PATH/movies.")
+        return None
+    return path
+
+
+def completed_dir(config, video_type):
+    """Final library folder for this kind of disc (movies may go to MOVIES_PATH)."""
+    if video_type == "movie":
+        direct = movies_path()
+        if direct:
+            return direct
+    return os.path.join(config.COMPLETED_PATH, convert_job_type(video_type))
+
+
+def direct_raw_base(job):
+    """Where MakeMKV should write a lossless movie rip, or None for RAW_PATH.
+
+    A lossless movie (no transcode, MKV rip method) is ripped straight onto the
+    movie share into a hidden ``.arm-incoming`` folder; moving it into the
+    library afterwards is then a rename on the same share, not a copy.
+    """
+    if job.video_type != "movie" or not job.config.SKIP_TRANSCODE:
+        return None
+    if str(job.config.RIPMETHOD).lower() != "mkv":
+        return None
+    base = movies_path()
+    if not base:
+        return None
+    incoming = os.path.join(base, INCOMING_DIR)
+    try:
+        os.makedirs(incoming, exist_ok=True)
+        ignore = os.path.join(incoming, ".plexignore")
+        if not os.path.exists(ignore):
+            # Keep Plex from scanning half-written rips.
+            with open(ignore, "w", encoding="utf-8") as handle:
+                handle.write("*\n")
+    except OSError as error:
+        logging.warning(f"Can't use {incoming} ({error}); ripping to RAW_PATH instead.")
+        return None
+    return incoming
+
+
 def fix_job_title(job):
     """
     Validate the job title remove/add job year as needed\n
@@ -299,6 +392,9 @@ def path_exists_ci(path):
 def unique_output_dir(path, job):
     """Create and return ``path``, or ``path_<stage>`` (and a counter) if it already exists."""
     candidate = path
+    if path_exists_ci(candidate) and os.path.isdir(candidate) and dir_is_empty(candidate):
+        logging.info(f"Output directory \"{path}\" exists but is empty; using it.")
+        return candidate
     if path_exists_ci(candidate):
         stage = getattr(job, "stage", None) or str(round(time.time() * 100))
         candidate = f"{path}_{stage}"
@@ -1649,6 +1745,10 @@ def check_for_dupe_folder(have_dupes, hb_out_path, job):
     :param job: Current job
     :return: Final media directory path
     """
+    if path_exists_ci(hb_out_path) and os.path.isdir(hb_out_path) and dir_is_empty(hb_out_path):
+        logging.info(f"Output directory \"{hb_out_path}\" exists but is empty (left by an earlier "
+                     "job); using it.")
+        return hb_out_path
     if path_exists_ci(hb_out_path) or make_dir(hb_out_path) is False:
         logging.info(f"Output directory \"{hb_out_path}\" already exists.")
         # Only begin ripping if we are allowed to make duplicates

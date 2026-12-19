@@ -103,16 +103,12 @@ def build_selection_string(config=None):
         elif not include_core:
             parts.append(f"-sel:audio&({lang}&core)")
 
-    if subs == "all":
-        parts.append(f"+sel:forced&({lang})")
+    # MakeMKV only gets valid tokens here: it rejects "Nth track" tokens such as
+    # (eng&2) ("Profile parsing error: Invalid token"). Every English subtitle
+    # (full, SDH, forced-only) is kept by MakeMKV and ARM trims the file to
+    # the wanted ones afterwards (arm/ripper/mkv_trim.py).
+    if subs != "none":
         parts.append(f"+sel:subtitle&({lang})")
-    elif subs == "forced":
-        parts.append(f"+sel:forced&({lang})")
-    elif subs != "none":
-        # First full subtitle, then forced-only tracks added last so the
-        # "2nd and later" drop can never remove them.
-        parts.append(f"+sel:subtitle&({lang})")
-        parts.append(f"-sel:subtitle&({lang}&2)")
         parts.append(f"+sel:forced&({lang})")
 
     return ",".join(parts)

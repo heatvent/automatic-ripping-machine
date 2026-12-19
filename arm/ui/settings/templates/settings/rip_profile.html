@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <style>
+        .rip-profile { max-width: 46rem; }
+        .rip-profile .choice-help {
+            color: var(--muted, rgba(255, 255, 255, 0.62));
+            font-size: 0.85rem;
+            margin: 0.1rem 0 0.5rem 1.5rem;
+        }
+        .rip-profile .profile-summary {
+            font-size: 1rem;
+            padding: 0.75rem 1rem;
+        }
+        .rip-profile .preset-row { margin-left: 1.5rem; }
+    </style>
+    <div class="container" style="max-width: initial!important;">
+        <div class="row">
+            <div class="col">
+                <div class="jumbotron rip-profile" style="padding-top: 1rem;">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap">
+                        <h4 class="mb-2">Rip Profile</h4>
+                        <a class="btn btn-outline-secondary btn-sm mb-2"
+                           href="{{ url_for('route_settings.settings') }}#ripper">All settings</a>
+                    </div>
+                    <p class="settings-section-note">
+                        The common choices for movie and TV discs. Everything else stays under All settings.
+                    </p>
+
+                    <div class="alert alert-info profile-summary" role="status">
+                        <strong>This profile gives:</strong>
+                        <span id="profileSummary">{{ summary }}</span>
+                    </div>
+
+                    {% if read_only %}
+                    <div class="alert alert-warning" role="alert">arm.yaml is read-only, so changes cannot be saved.</div>
+                    {% endif %}
+
+                    <form id="ripProfileForm" method="post" action="{{ url_for('route_settings.rip_profile') }}">
+                        {{ form.hidden_tag() }}
+                        <input type="hidden" name="checkboxes_present" value="1">
+                        <fieldset {% if read_only %}disabled{% endif %}>
+
+                        <section class="settings-section">
+                            <h5>Video</h5>
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="videoLossless" name="video"
+                                       value="lossless"{% if profile.lossless %} checked{% endif %}>
+                                <label class="custom-control-label" for="videoLossless">Lossless</label>
+                            </div>
+                            <p class="choice-help">Keep the disc's original video and audio as an MKV. Large files, no quality loss, no HandBrake.</p>
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="videoCompressed" name="video"
+                                       value="compressed"{% if not profile.lossless %} checked{% endif %}>
+                                <label class="custom-control-label" for="videoCompressed">Compressed</label>
+                            </div>
+                            <p class="choice-help">Re-encode with HandBrake into smaller files using the presets below.</p>
+                            <div id="presetRows" class="preset-row">
+                                {% for field, label, current in (('preset_dvd', 'DVD preset', profile.preset_dvd), ('preset_bd', 'Blu-ray preset', profile.preset_bd)) %}
+                                <div class="form-group mb-2">
+                                    <label for="{{ field }}" class="mb-1">{{ label }}</label>
+                                    <select class="form-control custom-select" id="{{ field }}" name="{{ field }}"
+                                            {% if profile.lossless %}disabled{% endif %}>
+                                        {% for group_title, names in preset_groups %}
+                                        <optgroup label="{{ group_title }}">
+                                            {% for name in names %}
+                                            <option value="{{ name }}"{% if name == current %} selected{% endif %}>{{ name }}</option>
+                                            {% endfor %}
+                                        </optgroup>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% endfor %}
+                                <p class="choice-help ml-0">HandBrake's own presets. "HQ … Surround" keeps surround sound.</p>
+                            </div>
+                        </section>
+
+                        <section class="settings-section">
+                            <h5>What to rip</h5>
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="scopeMain" name="scope"
+                                       value="main"{% if profile.main_feature %} checked{% endif %}>
+                                <label class="custom-control-label" for="scopeMain">Main movie only</label>
+                            </div>
+                            <p class="choice-help">Just the feature film. Fastest, and what most people want.</p>
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="scopeWhole" name="scope"
+                                       value="whole"{% if not profile.main_feature %} checked{% endif %}>
+                                <label class="custom-control-label" for="scopeWhole">Whole disc</label>
+                            </div>
+                            <p class="choice-help">Every title, with the bonus features going to the extras folder. Use for TV series.</p>
+                        </section>
+
+                        <section class="settings-section">
+                            <h5>Language</h5>
+                            <select class="form-control custom-select" id="lang" name="lang" aria-label="Language">
+                                {% set lang_codes = languages|map('first')|list %}
+                                {% for code, name in languages %}
+                                <option value="{{ code }}"{% if code == profile.lang %} selected{% endif %}>{{ name }}</option>
+                                {% endfor %}
+                                {% if profile.lang not in lang_codes %}
+                                <option value="{{ profile.lang }}" selected>{{ profile.lang }} (current)</option>
+                                {% endif %}
+                            </select>
+                            <p class="choice-help ml-0">Audio and subtitle tracks in this language are kept.</p>
+                        </section>
+
+                        <section class="settings-section">
+                            <h5>Audio</h5>
+                            {% if profile.audio not in ('best', 'all') %}
+                            <p class="choice-help ml-0">Advanced: audio is set to "{{ profile.audio }}". Pick an option to replace it.</p>
+                            {% endif %}
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="audioBest" name="audio"
+                                       value="best"{% if profile.audio == 'best' %} checked{% endif %}>
+                                <label class="custom-control-label" for="audioBest">Best lossless track only</label>
+                            </div>
+                            <p class="choice-help">One track: the best lossless one (TrueHD/DTS-HD), else the best surround.</p>
+                            <div class="custom-control custom-radio">
+                                <input type="radio" class="custom-control-input" id="audioAll" name="audio"
+                                       value="all"{% if profile.audio == 'all' %} checked{% endif %}>
+                                <label class="custom-control-label" for="audioAll">All tracks in my language</label>
+                            </div>
+                            <p class="choice-help">Every audio track in the chosen language (bigger files).</p>
+                            <div class="custom-control custom-checkbox mt-2">
+                                <input type="checkbox" class="custom-control-input" id="keepCommentary" name="keep_commentary"
+                                       value="1"{% if profile.keep_commentary %} checked{% endif %}>
+                                <label class="custom-control-label" for="keepCommentary">Keep commentary tracks</label>
+                            </div>
+                            <p class="choice-help">Director and cast commentary are dropped unless this is ticked.</p>
+                        </section>
+
+                        <section class="settings-section">
+                            <h5 id="subsHeading" data-advanced="{{ profile.subtitles if profile.subs_advanced else '' }}">Subtitles</h5>
+                            {% if profile.subs_advanced %}
+                            <p class="choice-help ml-0">Advanced: currently "{{ 'all subtitle tracks' if profile.subtitles == 'all' else profile.subtitles }}". It stays that way unless you change a box below.</p>
+                            {% endif %}
+                            <div class="custom-control custom-checkbox">
+                                <input type="checkbox" class="custom-control-input" id="subsForced" name="subs_forced"
+                                       value="1"{% if profile.subs_forced %} checked{% endif %}>
+                                <label class="custom-control-label" for="subsForced">Forced subtitles</label>
+                            </div>
+                            <p class="choice-help">Only the lines shown on screen for foreign dialogue or signs. Recommended.</p>
+                            <div class="custom-control custom-checkbox">
+                                <input type="checkbox" class="custom-control-input" id="subsFull" name="subs_full"
+                                       value="1"{% if profile.subs_full %} checked{% endif %}>
+                                <label class="custom-control-label" for="subsFull">Full subtitles</label>
+                            </div>
+                            <p class="choice-help">One complete subtitle track you can switch on in the player.</p>
+                        </section>
+
+                        <button type="submit" class="btn btn-primary settings-save">Save Rip Profile</button>
+                        </fieldset>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+{% block footer %}{{ super() }}{% endblock %}
+{% block js %}
+    {{ super() }}
+    <script type="application/javascript">
+        activeTab("armsettings");
+        (function () {
+            const form = document.getElementById("ripProfileForm");
+            const summary = document.getElementById("profileSummary");
+            const initialSummary = summary.textContent;
+            const initialState = new URLSearchParams(new FormData(form)).toString();
+            const initialForced = document.getElementById("subsForced").checked;
+            const initialFull = document.getElementById("subsFull").checked;
+
+            function checked(name) {
+                const el = form.querySelector("input[name='" + name + "']:checked");
+                return el ? el.value : null;
+            }
+
+            function update() {
+                const lossless = checked("video") === "lossless";
+                form.querySelectorAll("#presetRows select").forEach(function (sel) {
+                    sel.disabled = lossless || form.querySelector("fieldset").disabled;
+                });
+                if (new URLSearchParams(new FormData(form)).toString() === initialState) {
+                    summary.textContent = initialSummary;
+                    return;
+                }
+                const langSel = document.getElementById("lang");
+                const lang = langSel.options[langSel.selectedIndex].text;
+                const parts = [];
+                if (lossless) {
+                    parts.push("Lossless MKV");
+                } else {
+                    parts.push("HandBrake (" + document.getElementById("preset_dvd").value + " for DVD, "
+                        + document.getElementById("preset_bd").value + " for Blu-ray)");
+                }
+                parts.push(checked("scope") === "whole" ? "whole disc (extras to extras folder)" : "main movie");
+                const audio = checked("audio");
+                if (audio === "best") {
+                    parts.push("best " + lang + " lossless audio");
+                } else if (audio === "all") {
+                    parts.push("all " + lang + " audio tracks");
+                }
+                const forced = document.getElementById("subsForced").checked;
+                const full = document.getElementById("subsFull").checked;
+                const advanced = document.getElementById("subsHeading").dataset.advanced;
+                if (advanced && forced === initialForced && full === initialFull) {
+                    parts.push(advanced === "all" ? "all " + lang + " subtitle tracks" : "subtitles: " + advanced);
+                } else if (forced && full) {
+                    parts.push(lang + " forced + full subtitles");
+                } else if (forced) {
+                    parts.push(lang + " forced subtitles only");
+                } else if (full) {
+                    parts.push(lang + " full subtitles");
+                } else {
+                    parts.push("no subtitles");
+                }
+                if (document.getElementById("keepCommentary").checked) {
+                    parts.push("commentary kept");
+                }
+                summary.textContent = parts.join(" \u00b7 ");
+            }
+
+            form.addEventListener("change", update);
+            update();
+        }());
+    </script>
+{% endblock %}

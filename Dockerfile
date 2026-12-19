@@ -41,6 +41,11 @@ RUN \
     echo "/dev/sr20  /mnt/dev/sr20  udf,iso9660  defaults,users,utf8,ro  0  0" >> /etc/fstab
 
 
+# mkvtoolnix: ARM trims subtitle tracks after a lossless MakeMKV rip
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends mkvtoolnix && \
+    rm -rf /var/lib/apt/lists/*
+
 # Remove SSH
 RUN rm -rf /etc/service/sshd /etc/my_init.d/00_regen_ssh_host_keys.sh
 

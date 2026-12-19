@@ -791,7 +791,10 @@ def makemkv(job):
                 raise ValueError(f"No drive found for device {job.devpath}")
     logging.info(f"MakeMKV disc number: {job.drive.mdisc:d}")
     # get filesystem in order
-    rawpath = setup_rawpath(job, os.path.join(str(job.config.RAW_PATH), str(job.title)))
+    raw_base = utils.direct_raw_base(job) or str(job.config.RAW_PATH)
+    if raw_base != str(job.config.RAW_PATH):
+        logging.info(f"Lossless movie: ripping straight to the movie share ({raw_base}).")
+    rawpath = setup_rawpath(job, os.path.join(raw_base, str(job.title)), raw_base)
     logging.info(f"Processing files to: {rawpath}")
     # Rip BluRay
     if (job.config.RIPMETHOD in ("backup", "backup_dvd")) and job.disctype == "bluray":
@@ -900,7 +903,7 @@ def process_single_tracks(job, rawpath, mode: str):
         process_index += 1
 
 
-def setup_rawpath(job, raw_path):
+def setup_rawpath(job, raw_path, raw_base=None):
     """
     Checks if we need to create path and does so if needed\n\n
 
@@ -916,7 +919,7 @@ def setup_rawpath(job, raw_path):
     logging.info(f"Destination is {raw_path}")
     if os.path.exists(raw_path):
         logging.info(f"{raw_path} exists.  Adding timestamp.")
-        raw_path = os.path.join(str(job.config.RAW_PATH), f"{job.title}_{job.stage}")
+        raw_path = os.path.join(str(raw_base or job.config.RAW_PATH), f"{job.title}_{job.stage}")
         logging.info(f"raw_path is {raw_path}")
     try:
         ensure_writable_dir(raw_path)

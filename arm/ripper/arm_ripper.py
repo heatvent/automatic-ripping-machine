@@ -12,7 +12,8 @@ from pathlib import Path
 if find_spec("arm") is None:
     sys.path.append(str(Path(__file__).parents[2]))
 
-from arm.ripper import utils, makemkv, handbrake, ffmpeg  # noqa E402
+import arm.config.config as cfg  # noqa E402
+from arm.ripper import utils, makemkv, handbrake, ffmpeg, mkv_trim  # noqa E402
 from arm.ui import app, db, constants  # noqa E402
 from arm.models.job import JobState  # noqa E402
 
@@ -34,7 +35,7 @@ def rip_visual_media(have_dupes, job, logfile, protection):
 
     # We need to check/construct the final path, and the transcode path
     transcode_out_path = os.path.join(job.config.TRANSCODE_PATH, type_sub_folder, job_title)
-    final_directory = os.path.join(job.config.COMPLETED_PATH, type_sub_folder, job_title)
+    final_directory = os.path.join(utils.completed_dir(job.config, job.video_type), job_title)
 
     # Check folders for already ripped jobs -> creates folder
     transcode_out_path = utils.check_for_dupe_folder(have_dupes, transcode_out_path, job)
@@ -71,6 +72,9 @@ def rip_visual_media(have_dupes, job, logfile, protection):
         logging.info("MakeMKV finished; ejecting disc so the drive can accept the next job.")
         job.eject()
         logging.info("Drive released; transcode and post-processing continue without occupying the tray.")
+        if job.config.SKIP_TRANSCODE:
+            # Lossless: keep only the wanted subtitles (MakeMKV keeps every one in the language)
+            mkv_trim.trim_folder(makemkv_out_path, cfg.arm_config)
     # Begin transcoding section - only transcode if skip_transcode is false
     start_transcode(job, logfile, transcode_in_path, transcode_out_path, protection)
 
@@ -93,7 +97,7 @@ def rip_visual_media(have_dupes, job, logfile, protection):
             # remove it only when empty. The new name gets the same
             # duplicate-folder check as the original one.
             new_directory = utils.unique_output_dir(
-                os.path.join(job.config.COMPLETED_PATH, new_type_folder, new_title), job
+                os.path.join(utils.completed_dir(job.config, job.video_type), new_title), job
             )
             utils.relocate_dir_contents(final_directory, new_directory)
             final_directory = new_directory

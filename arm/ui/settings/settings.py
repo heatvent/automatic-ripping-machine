@@ -36,6 +36,7 @@ from arm.config.config_utils import (
     HIDDEN_SETTING_KEYS,
     is_secret_setting_key,
     mask_last,
+    setting_value_as_text,
     yaml_is_true,
 )
 from arm.config.makemkv_select import apply_default_selection
@@ -57,10 +58,11 @@ from arm.ui.settings.abcde_utils import (
     validate_abcde_form,
 )
 from arm.ui.forms import SettingsForm, UiSettingsForm, AbcdeForm, SystemInfoDrives, \
-    RestoreBackupForm, MaintenanceActionForm
+    RestoreBackupForm, MaintenanceActionForm, RipProfileForm
 from arm.ui.settings.ServerUtil import ServerUtil
 from arm.ui.settings import maintenance as maint
 from arm.ui.settings.backup_zip import BackupError
+from arm.ui.settings import rip_profile as profile_utils
 import arm.ripper.utils as ripper_utils
 
 route_settings = Blueprint('route_settings', __name__,
@@ -835,3 +837,85 @@ def update_sysinfo():
     db.session.commit()
 
     return redirect_to_settings_tab("sysinfo")
+
+
+def _rip_profile_presets():
+    """HandBrake preset groups for the Rip Profile page (current values kept)."""
+    groups = profile_utils.handbrake_presets(
+        cfg.arm_config.get("HANDBRAKE_CLI"),
+        arm_subprocess,
+        security.command_setting_error,
+    )
+    names = profile_utils.preset_names(groups)
+    current = [str(cfg.arm_config.get(key) or "") for key in ("HB_PRESET_DVD", "HB_PRESET_BD")]
+    extra = [value for value in dict.fromkeys(current) if value and value not in names]
+    if extra:
+        groups = [("Current", extra)] + list(groups)
+    return groups
+
+
+@route_settings.route('/rip_profile', methods=['GET', 'POST'])
+@login_required
+def rip_profile():
+    """
+    Page - rip_profile
+    Method - GET / POST
+    Overview - simple checkbox/dropdown view of the common ripping choices.
+    Saves through the same validated arm.yaml write as the Settings page.
+    """
+    form = RipProfileForm()
+    read_only = is_read_only(cfg.arm_config_path)
+    preset_groups = _rip_profile_presets()
+
+    if request.method == "POST":
+        if not form.validate_on_submit():
+            flash("The form expired. Reload the page and try again.", "danger")
+            return redirect(url_for("route_settings.rip_profile"))
+        if read_only:
+            flash("arm.yaml is read-only, so the profile cannot be saved.", "danger")
+            return redirect(url_for("route_settings.rip_profile"))
+        updates, errors = profile_utils.updates_from_form(
+            request.form, cfg.arm_config, profile_utils.preset_names(preset_groups)
+        )
+        if errors:
+            for message in errors.values():
+                flash(message, "danger")
+            return redirect(url_for("route_settings.rip_profile"))
+        changed = {
+            key: value for key, value in updates.items()
+            if key not in cfg.arm_config
+            or str(value) != setting_value_as_text(cfg.arm_config.get(key))
+        }
+        if not changed:
+            flash("No changes to save.", "info")
+            return redirect(url_for("route_settings.rip_profile"))
+        try:
+            comments = ui_utils.generate_comments()
+            ui_utils.write_arm_yaml(ui_utils.build_arm_cfg(changed, comments))
+            importlib.reload(cfg)
+        except ValueError as err:
+            app.logger.error(f"Refusing to write an invalid {cfg.arm_config_path}: {err}")
+            flash("The profile was not saved: the new arm.yaml did not validate.", "danger")
+            return redirect(url_for("route_settings.rip_profile"))
+        except OSError as err:
+            app.logger.error(f"{cfg.arm_config_path} could not be written", exc_info=err)
+            flash("The profile was not saved: arm.yaml could not be written.", "danger")
+            return redirect(url_for("route_settings.rip_profile"))
+        app.logger.info(f"Rip Profile saved: {sorted(changed)}")
+        try:
+            selection = apply_default_selection(cfg.arm_config)
+            app.logger.info(f"Wrote MakeMKV selection rule: {selection}")
+        except OSError as sel_error:
+            app.logger.error("Could not write MakeMKV app_DefaultSelectionString", exc_info=sel_error)
+        flash("Rip Profile saved. It applies to the next disc.", "success")
+        return redirect(url_for("route_settings.rip_profile"))
+
+    profile = profile_utils.profile_from_config(cfg.arm_config)
+    session["page_title"] = "Rip Profile"
+    return render_template("settings/rip_profile.html",
+                           form=form,
+                           profile=profile,
+                           summary=profile_utils.profile_summary(profile),
+                           languages=profile_utils.language_choices(),
+                           preset_groups=preset_groups,
+                           read_only=read_only)

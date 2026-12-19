@@ -160,6 +160,7 @@ ENUM_SETTING_CHOICES = {
     ),
     "MKV_SUBTITLES": (
         ("one_plus_forced", "One + forced"),
+        ("one", "One (no forced)"),
         ("all", "All in this language"),
         ("forced", "Forced only"),
         ("none", "None"),

@@ -135,6 +135,12 @@ TRANSCODE_PATH: "/home/arm/media/transcode/"
 # Ripped and transcoded files end up here
 COMPLETED_PATH: "/home/arm/media/completed/"
 
+# Movie library folder on a mounted network share (optional).
+# When set and mounted, movies go here instead of COMPLETED_PATH/movies, and a
+# lossless movie rip is written straight onto the share (hidden .arm-incoming
+# folder), then renamed into place: no slow copy at the end.
+MOVIES_PATH: ""
+
 # Movie subdirectory name for "extras"
 # Valid names are dependent on your media server
 # For Emby see https://github.com/MediaBrowser/Wiki/wiki/Movie%20naming#user-content-movie-extras
@@ -248,6 +254,8 @@ HANDBRAKE_LOCAL: HandBrakeCLI
 # NOTE: For the most part, HandBrake correctly identifies the main feature on movie DVD's, although it is not perfect.
 # However, it does not handle tv shows well at all.  This setting is only used when the video is identified as a movie.
 MAINFEATURE: false
+MAIN_TITLE_PICK: "runtime"
+MAIN_TITLE_ASK_SECONDS: 600
 
 # Additional HandBrake arguments for DVDs.
 HB_ARGS_DVD: "--subtitle scan -F"

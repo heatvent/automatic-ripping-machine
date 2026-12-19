@@ -36,6 +36,7 @@ SETTING_LABELS = {
     "RAW_PATH": "Raw Rip Folder",
     "TRANSCODE_PATH": "Transcode Folder",
     "COMPLETED_PATH": "Completed Folder",
+    "MOVIES_PATH": "Movie Library Share",
     "EXTRAS_SUB": "Extras Subfolder Name",
     "INSTALLPATH": "ARM Install Path",
     "LOGPATH": "Log Folder",
@@ -176,7 +177,7 @@ RIPPER_SETTING_GROUPS = (
         "FFMPEG_PRE_FILE_ARGS", "FFMPEG_POST_FILE_ARGS",
     )),
     ("copy", "Copy to Library", (
-        "RAW_PATH", "TRANSCODE_PATH", "COMPLETED_PATH", "EXTRAS_SUB",
+        "RAW_PATH", "TRANSCODE_PATH", "COMPLETED_PATH", "MOVIES_PATH", "EXTRAS_SUB",
     )),
     ("flow", "Job Flow", (
         "MANUAL_WAIT", "MANUAL_WAIT_TIME", "ALLOW_DUPLICATES", "AUTO_EJECT",

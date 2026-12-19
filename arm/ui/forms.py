@@ -107,6 +107,10 @@ class RestoreBackupForm(FlaskForm):
     submit = SubmitField('Restore')
 
 
+class RipProfileForm(FlaskForm):
+    """CSRF wrapper for Settings → Rip Profile (fields are plain inputs)."""
+
+
 class MaintenanceActionForm(FlaskForm):
     """CSRF wrapper for Maintenance tab delete actions."""
     action = HiddenField('action', validators=[DataRequired()])
