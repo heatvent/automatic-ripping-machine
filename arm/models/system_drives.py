@@ -259,6 +259,14 @@ class SystemDrives(db.Model):  # pylint: disable=too-many-instance-attributes
                 arm_subprocess(["umount", self.mount], check=False)
             except OSError:
                 pass
+        if method in ("eject", "toggle"):
+            # Linux locks the tray while a program has the disc open, and the
+            # lock can stay on after a job ends badly: then neither ARM nor the
+            # drive's own button can open it ("Device or resource busy").
+            try:
+                arm_subprocess(["eject", "-i", "off", self.mount], check=False)
+            except OSError:
+                pass
         for cmd in tray_command_lists(self.mount, method):
             try:
                 arm_subprocess(cmd, check=True)
