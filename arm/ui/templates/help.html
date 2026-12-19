@@ -4,71 +4,80 @@
 <div class="container help-doc">
     <h2>What ARM Does</h2>
     <p>
-        Automatic Ripping Machine watches the optical drive. Insert a disc and it classifies it
-        (Blu-ray, DVD, audio CD, or data), rips it, and files the result under your completed path
-        so Plex, Jellyfin, or Emby can pick it up.
+        Automatic Ripping Machine watches your disc drives. Insert a disc and ARM works out what it is
+        (Blu-ray, DVD, Audio CD or Data Disc), rips it, names it and files it in your library so Plex,
+        Jellyfin or Emby can pick it up. Most discs need nothing from you.
     </p>
 
-    <h2>Typical Workflow</h2>
-    <p>ARM identifies the disc type first, then follows one of two paths.</p>
-    <h3>Movie (DVD / Blu-ray)</h3>
+    <h2>Movies and TV (Blu-ray and DVD)</h2>
     <ol>
-        <li>Identify the title (OMDb or TMDb).</li>
-        <li>Choose which titles to rip (one main title, or titles in the length window).</li>
-        <li>MakeMKV rips those titles to Raw. The tray ejects when MakeMKV finishes.</li>
-        <li>If Skip Transcoding is Yes, ARM copies Raw to Completed.</li>
-        <li>If Skip Transcoding is No, HandBrake (or FFmpeg) transcodes Raw to Transcode, then ARM copies that to Completed.</li>
+        <li><strong>Identify.</strong> ARM reads the disc and looks up the title and year on OMDb or TMDb.</li>
+        <li><strong>Pick the main title.</strong> With Main Movie Only on, ARM picks the title closest to the
+            movie's official runtime. It only asks you when no title or several titles match (for example a
+            theatrical and an extended cut). Home then shows Pick Title with a countdown: choose one, or let
+            the countdown run out and ARM uses its own pick.</li>
+        <li><strong>Rip.</strong> The title is copied losslessly. With a movie library share set, a lossless movie
+            is written straight into the library in a hidden <code>.arm-incoming</code> folder (Plex ignores it)
+            and renamed into place when it is done, so there is no slow copy at the end.</li>
+        <li><strong>Tidy the tracks.</strong> ARM keeps the best lossless audio track in your language and trims
+            subtitles to your choice (by default one full subtitle plus the forced one for foreign dialogue).</li>
+        <li><strong>Eject.</strong> The tray opens when the rip is done (you can turn this off), so you can insert the next disc.</li>
     </ol>
-    <h3>Music (audio CD)</h3>
-    <ol>
-        <li>Identify the album with MusicBrainz.</li>
-        <li>abcde rips every track into Completed.</li>
-    </ol>
+    <p>
+        With Whole Disc instead of Main Movie Only, every title is ripped and the bonus features go to an
+        extras folder. If you choose Compressed instead of Lossless, ARM re-encodes the rip into smaller files
+        with the HandBrake preset you pick for DVDs and Blu-rays.
+    </p>
+
+    <h2>Audio CDs and Data Discs</h2>
+    <p>
+        Audio CDs are named from MusicBrainz (artist, album and track names) and ripped into your music library.
+        Data Discs are copied as they are.
+    </p>
 
     <h2>Pages</h2>
     <dl>
         <dt>Home</dt>
-        <dd>Active rips. Abandon a stuck job, open its log, or pick a playlist title when a Blu-ray repeats the movie. Home also shows whether Raw / Transcode / Completed folders are writable.</dd>
+        <dd>Jobs that are running now, with their progress. Use Pick Title when ARM asks which version to keep,
+            or Abandon Job to stop a stuck job.</dd>
         <dt>History</dt>
-        <dd>Past rips in a table. Search, filter successful or failed rips, delete, or open a log. System logs that are not tied to a rip are listed at the bottom of the first page.</dd>
+        <dd>Every past job. Search, filter by result, open a job's log or delete old jobs. If a title is wrong,
+            open the job and use Title Search or Custom Title to rename it.</dd>
         <dt>Settings</dt>
-        <dd>General (identity, logging, web server, and Home/History UI), Disk Drives, Movie Ripper, CD Ripper, Notifications (when to notify, IFTTT, Pushover, Pushbullet, Apprise, Emby), Maintenance (backup/restore and clearing jobs), and System Information.</dd>
+        <dd>Start with <a href="rip_profile">Rip Profile</a>: the simple page for everyday choices (lossless or
+            compressed, main movie or whole disc, language, audio and subtitles). The tabs hold everything else:
+            General, Disc Drives, Movie Ripper, CD Ripper, Notifications, Maintenance (backup, restore and
+            clearing old jobs) and System Information. Hover over the info icon next to a setting for help.</dd>
         <dt>Profile</dt>
-        <dd>Click your username in the sidebar footer to change the password or log out.</dd>
+        <dd>Click your username at the bottom of the sidebar to change your password or sign out.</dd>
     </dl>
 
     <h2>Drives</h2>
     <p>
-        Each drive can be auto or manual. Auto starts as soon as a disc is ready. Manual waits for input
-        in the UI. A drive that is only transcoding (rip already finished) does not keep the tray locked,
-        so you can insert the next disc.
-    </p>
-    <p>
-        If a title is wrong, use Title Search or Custom Title on the job details page. Title Search uses OMDb or TMDb for movies and MusicBrainz for albums. Those change the saved name and output folder; they do not restart MakeMKV or abcde if a rip is already running.
+        Each drive is set to Auto or Manual under Settings → Disc Drives. An Auto drive starts as soon as a disc
+        is ready. A Manual drive waits so you can check the title first. Once a rip is done, the tray is unlocked
+        even if ARM is still working on the files, so you can swap discs. Use Open and Close on Home or under
+        Disc Drives to move the tray, and Start Manual Rip if a disc was not picked up by itself.
     </p>
 
     <h2>Notifications</h2>
     <p>
-        Home and History already show what is ripping and what finished. The web UI
-        does not keep a separate inbox. Start, stop, and fail can still go to your
-        phone or Discord from the Notifications tab in Settings
-        (Apprise, email, ntfy, and others).
+        ARM can send notifications to your phone, email, Discord and many other services. Set them up under
+        Settings → Notifications and use Send Test Notification to check. You hear about things like Disc Found,
+        Pick a Title (when ARM needs your choice), Rip Complete and Rip Failed.
     </p>
 
     <h2>When the UI Asks to Reload</h2>
     <p>
-        Most settings apply as soon as you save. A banner appears only if the web process itself must
-        restart — for example after changing login or the listen address. In-progress rips are not stopped.
-        Saving the Web UI options on the General tab (refresh interval) only needs a page reload on Home.
+        Most settings apply as soon as you save, starting with the next disc. A banner asks you to restart the
+        web UI only after changes to sign-in, the address or port, or child ARM servers. Rips in progress are
+        not stopped. Changing the Web UI options on the General tab only needs a reload of the page.
     </p>
 
     <h2>Send Titles to the ARM DVD Database</h2>
     <p>
-        Upstream ARM can upload DVD identifiers (CRC64, title, year, IMDb id, disc label) to a shared
-        community database so other people can identify discs without OMDb. Nothing personal is sent.
-        This install does not need that for ripping: identification already uses your OMDb/TMDb key.
-        The page still exists at <a href="send_movies">/send_movies</a> if you want to contribute;
-        you need an ARM API key in <code>arm.yaml</code>.
+        Optional: you can <a href="send_movies">share your identified DVD titles</a> with the community database
+        that helps other ARM users identify discs. Nothing personal is sent.
     </p>
 
     {% include 'settings/help.html' %}

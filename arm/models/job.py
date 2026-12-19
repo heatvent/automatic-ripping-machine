@@ -102,11 +102,11 @@ JOB_STATUS_TRANSCODING = {
 }
 
 STATUS_LABELS = {
-    "success": "Success",
+    "success": "Completed",
     "fail": "Failed",
     "waiting_manual": "Waiting for Title",
     "waiting_playlist": "Pick Title",
-    "active": "Active",
+    "active": "Starting",
     "ripping": "Ripping",
     "waiting": "Waiting",
     "info": "Reading Disc",

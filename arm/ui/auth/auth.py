@@ -116,10 +116,11 @@ def login():
         else:
             login_throttle.failure(_client_key())
             app.logger.warning(f"Failed sign-in from {_client_key()}")
-            flash("Something isn't right", "danger")
+            flash("Wrong username or password.", "danger")
 
     # If nothing has gone wrong, give them the login page
     if request.method == 'GET' or return_redirect is None:
+        session["page_title"] = "Sign In"
         return_redirect = render_template('login.html', form=form)
 
     return return_redirect
@@ -133,7 +134,7 @@ def logout():
     """
     logout_user()
     session.pop(SESSION_PW_KEY, None)
-    flash("logged out", "success")
+    flash("Signed Out", "success")
     return redirect('/')
 
 
@@ -175,14 +176,14 @@ def profile():
                 # Every session (this one included) now has a stale password version.
                 logout_user()
                 session.clear()
-                flash("Password successfully updated. Sign in again.", "success")
+                flash("Password Updated. Sign in with your new password.", "success")
                 return redirect(url_for("route_auth.login"))
             except Exception as error:
                 db.session.rollback()
                 flash("Could not update the password. See the log.", "danger")
                 app.logger.error(f"Error in updating password: {error}")
         else:
-            flash("Current password does not match", "danger")
+            flash("The current password is wrong.", "danger")
             app.logger.error("Current password does not match")
 
     return render_template('profile.html', user=user.email, form=form)

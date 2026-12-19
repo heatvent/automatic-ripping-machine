@@ -64,7 +64,11 @@ def rip_visual_media(have_dupes, job, logfile, protection):
             raise utils.RipperException("Error while running MakeMKV") from mkv_error
 
         if job.config.NOTIFY_RIP:
-            utils.notify(job, constants.NOTIFY_TITLE, f"{job.title} rip complete. Starting transcode. ")
+            if job.config.SKIP_TRANSCODE:
+                ripped_body = f"{utils.notify_name(job)} is ripped. Finishing up."
+            else:
+                ripped_body = f"{utils.notify_name(job)} is ripped. Compressing it now."
+            utils.notify(job, constants.NOTIFY_DISC_RIPPED, ripped_body)
         logging.info("************* Ripping with MakeMKV completed *************")
         # point HB/FFMPEG to the path MakeMKV ripped to
         transcode_in_path = makemkv_out_path
@@ -187,14 +191,17 @@ def notify_exit(job):
     :return: None
     """
     if job.config.NOTIFY_TRANSCODE:
-        if job.errors:
-            errlist = utils.format_job_errors(job.errors)
-            utils.notify(job, constants.NOTIFY_TITLE,
-                         f" {job.title} processing completed with errors. "
-                         f"Title(s) {errlist} failed to complete. ")
-            logging.info(f"Transcoding completed with errors.  Title(s) {errlist} failed to complete. ")
+        from arm.config.makemkv_select import real_job_errors
+        problems = real_job_errors(utils.format_job_errors(job.errors))
+        if problems:
+            errlist = problems
+            utils.notify(job, constants.NOTIFY_RIP_ERRORS,
+                         f"{utils.notify_name(job)} finished with problems. "
+                         "Check the job on the Home page.")
+            logging.info(f"Transcoding completed with errors: {errlist}")
         else:
-            utils.notify(job, constants.NOTIFY_TITLE, f"{job.title} {constants.PROCESS_COMPLETE}")
+            utils.notify(job, constants.NOTIFY_RIP_COMPLETE,
+                         f"{utils.notify_name(job)} is ready in your library.")
 
 
 def move_files_post(transcode_out_path, job):

@@ -1,4 +1,17 @@
-
+{% macro job_link_text(job) -%}
+    {%- set name = (job.title or job.title_manual or job.label or '')|string -%}
+    {%- if not name or name == 'None' %}{% set name = 'Untitled Job' %}{% endif -%}
+    {{ name }}{% if job.year and job.year|string not in ('', 'None', '0000') %} ({{ job.year }}){% endif %}
+{%- endmacro %}
+{% macro tray_text(drive) -%}
+    {%- if drive.stale or drive.tray is none -%}Status Unknown
+    {%- elif drive.open -%}Tray Open
+    {%- elif drive.tray.name == 'DISC_OK' -%}Disc Loaded
+    {%- elif drive.tray.name == 'NO_DISC' -%}Tray Closed
+    {%- elif drive.tray.name == 'DRIVE_NOT_READY' -%}Drive Not Ready
+    {%- else -%}Status Unknown
+    {%- endif -%}
+{%- endmacro %}
 {% block drives %}
     <div class="drive-list">
             {% if drives %}
@@ -9,13 +22,16 @@
                                     <div class="drive-card-body">
                                             <dl class="drive-fields">
                                                     <div class="drive-row">
-                                                        <dt>Serial</dt>
+                                                        <dt>Model</dt>
                                                         <dd>
-                                                            {{ drive.maker }}
-                                                            <i>{{drive.model}}</i>
-                                                            {{drive.serial | mask_last(4)}}
-                                                            (FW{{drive.firmware}})
-                                                            {{drive.connection|upper or '' }}
+                                                            {{ drive.maker or '' }} {{ drive.model or '' }}
+                                                            {% if drive.firmware or drive.connection %}
+                                                            <br><small class="text-muted">
+                                                                {%- if drive.firmware %}Firmware {{ drive.firmware }}{% endif -%}
+                                                                {%- if drive.firmware and drive.connection %} · {% endif -%}
+                                                                {%- if drive.connection %}{{ drive.connection|upper }}{% endif -%}
+                                                            </small>
+                                                            {% endif %}
                                                         </dd>
                                                     </div>
                                                     <div class="drive-row">
@@ -39,7 +55,7 @@
                                                         <dt>Current Job</dt>
                                                         <dd>
                                                             <a href="/jobdetail?job_id={{ drive.job_current.job_id }}">
-                                                                <span class="text-capitalize">{{ drive.job_current.video_type }}</span> - {{ drive.job_current.title }} - {{ drive.job_current.year }}
+                                                                {{ job_link_text(drive.job_current) }}
                                                             </a>
                                                         </dd>
                                                     </div>
@@ -49,7 +65,7 @@
                                                         <dt>Previous Job</dt>
                                                         <dd>
                                                             <a href="/jobdetail?job_id={{ drive.job_previous.job_id }}">
-                                                                <span class="text-capitalize">{{ drive.job_previous.video_type }}</span> - {{ drive.job_previous.title }} - {{ drive.job_previous.year }}
+                                                                {{ job_link_text(drive.job_previous) }}
                                                             </a>
                                                         </dd>
                                                     </div>
@@ -92,12 +108,12 @@
                                             <div class="drive-icon">
                                                 {% if drive.stale or drive.tray is none %}
                                                     <img src="static/img/drive-optical_stale.svg" alt="Drive Unavailable"
-                                                         {% if drive.stale %}title="stale"{% else %}title="{{ drive.tray }}"{% endif %}>
+                                                         title="{{ tray_text(drive) }}">
                                                 {% elif drive.open %}
-                                                    <img src="static/img/drive-optical_open.svg" alt="Drive Open" title="{{ drive.tray }}">
+                                                    <img src="static/img/drive-optical_open.svg" alt="Drive Open" title="{{ tray_text(drive) }}">
                                                 {% else %}
                                                     <img {% if drive.processing %}src="static/img/drive-optical_closed_processing.svg"{% else %}src="static/img/drive-optical_closed.svg"{% endif %}
-                                                         alt="Drive Closed" title="{{ drive.tray }}">
+                                                         alt="Drive Closed" title="{{ tray_text(drive) }}">
                                                 {% endif %}
                                             </div>
                                     </div>
@@ -116,12 +132,12 @@
                                                     Close
                                                 </button>
                                                 {% else %}
-                                                <button type="button" class="btn btn-secondary btn-sm text-nowrap" disabled title="Drive has no mount path">Open</button>
-                                                <button type="button" class="btn btn-secondary btn-sm text-nowrap" disabled title="Drive has no mount path">Close</button>
+                                                <button type="button" class="btn btn-secondary btn-sm text-nowrap" disabled title="This drive has no device path">Open</button>
+                                                <button type="button" class="btn btn-secondary btn-sm text-nowrap" disabled title="This drive has no device path">Close</button>
                                                 {% endif %}
                                                 <button type="submit" formaction="/drive/manual/{{ drive.drive_id }}" formmethod="post" formnovalidate
                                                         class="btn btn-secondary btn-sm text-nowrap">
-                                                    Manual
+                                                    Start Manual Rip
                                                 </button>
                                                 <button type="submit" formaction="/drive/remove/{{ drive.drive_id }}" formmethod="post" formnovalidate
                                                         class="btn btn-outline-danger btn-sm text-nowrap">
@@ -133,8 +149,8 @@
                             </div>
                 {% endfor %}
             {% else %}
-                <div class="card text-white bg-danger">
-                    No drives installed on this system.
+                <div class="alert alert-warning" role="status">
+                    No disc drives found.
                 </div>
             {% endif %}
         <div class="drive-scan">
@@ -142,7 +158,7 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-secondary">Scan for Drives</button>
             </form>
-            <p><i><u>Note:</u> Ripping does not require drives to be listed in the UI here. However, if a drive does not show up, there may be an issue with the docker container settings.</i></p>
+            <p class="text-muted">Ripping works even if a drive is not listed here. If a drive does not show up, check that it is passed through to the Docker container.</p>
         </div>
     </div>
 {% endblock %}

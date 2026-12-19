@@ -149,6 +149,29 @@ def profile_from_config(config):
     }
 
 
+def compressed_label(preset_dvd, preset_bd):
+    """"Compressed (HQ 1080p30 Surround)", or both presets when they differ."""
+    dvd = preset_dvd or "Default Preset"
+    bd = preset_bd or "Default Preset"
+    if dvd == bd:
+        return f"Compressed ({dvd})"
+    return f"Compressed (DVD: {dvd}, Blu-ray: {bd})"
+
+
+def advanced_audio_label(audio, lang):
+    """Plain words for an audio setting the Rip Profile radios do not cover."""
+    if audio == "none":
+        return "No Audio"
+    return f"{lang} Audio (Custom Setting)"
+
+
+def advanced_subtitle_label(subs, lang):
+    """Plain words for a subtitle setting the Rip Profile boxes do not cover."""
+    if subs == "all":
+        return f"All {lang} Subtitle Tracks"
+    return "Custom Subtitle Setting"
+
+
 def profile_summary(profile):
     """One line describing what the profile produces."""
     lang = language_name(profile["lang"])
@@ -156,22 +179,17 @@ def profile_summary(profile):
     if profile["lossless"]:
         parts.append("Lossless MKV")
     else:
-        parts.append(
-            f"HandBrake ({profile['preset_dvd'] or 'default'} for DVD, "
-            f"{profile['preset_bd'] or 'default'} for Blu-ray)"
-        )
+        parts.append(compressed_label(profile["preset_dvd"], profile["preset_bd"]))
     parts.append("Main Movie" if profile["main_feature"] else "Whole Disc (Extras to Extras Folder)")
     if profile["audio"] == "best":
         parts.append(f"Best {lang} Lossless Audio")
     elif profile["audio"] == "all":
         parts.append(f"All {lang} Audio Tracks")
-    elif profile["audio"] == "none":
-        parts.append("No Audio")
     else:
-        parts.append(f"{lang} Audio ({profile['audio']})")
+        parts.append(advanced_audio_label(profile["audio"], lang))
     subs = profile["subtitles"]
-    if subs == "all":
-        parts.append(f"All {lang} Subtitle Tracks")
+    if subs not in SUBTITLE_FLAGS or subs == "all":
+        parts.append(advanced_subtitle_label(subs, lang))
     elif subs in SUBTITLE_FLAGS:
         forced, full = SUBTITLE_FLAGS[subs]
         if forced and full:
@@ -182,8 +200,6 @@ def profile_summary(profile):
             parts.append(f"{lang} Full Subtitles")
         else:
             parts.append("No Subtitles")
-    else:
-        parts.append(f"Subtitles: {subs}")
     if profile["keep_commentary"]:
         parts.append("Commentary Kept")
     return " · ".join(parts)
@@ -222,7 +238,7 @@ def updates_from_form(form, config, presets):
     scope = form.get("scope")
     if scope is not None:
         if scope not in ("main", "whole"):
-            errors["scope"] = "Choose Main movie or Whole disc."
+            errors["scope"] = "Choose Main Movie Only or Whole Disc."
         else:
             updates["MAINFEATURE"] = "true" if scope == "main" else "false"
 

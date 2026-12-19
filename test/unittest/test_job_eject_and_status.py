@@ -55,10 +55,10 @@ class TestJobTerminalStatus(unittest.TestCase):
 
 class TestStatusLabel(unittest.TestCase):
     def test_known_job_statuses(self):
-        self.assertEqual(status_label("success"), "Success")
+        self.assertEqual(status_label("success"), "Completed")
         self.assertEqual(status_label("fail"), "Failed")
         self.assertEqual(status_label("waiting_manual"), "Waiting for Title")
-        self.assertEqual(status_label("active"), "Active")
+        self.assertEqual(status_label("active"), "Starting")
         self.assertEqual(status_label("ripping"), "Ripping")
         self.assertEqual(status_label("waiting"), "Waiting")
         self.assertEqual(status_label("info"), "Reading Disc")

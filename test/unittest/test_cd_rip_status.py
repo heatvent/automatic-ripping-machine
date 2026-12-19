@@ -63,8 +63,8 @@ class TestCalcProcessTime(unittest.TestCase):
         self.assertRegex(eta, r"\([^)]+\)$")
 
     def test_unknown_when_counts_are_invalid(self):
-        self.assertEqual(calc_process_time(datetime.datetime.now(), 0, 10), "Unknown")
-        self.assertEqual(calc_process_time(None, 1, 10), "Unknown")
+        self.assertEqual(calc_process_time(datetime.datetime.now(), 0, 10), "")
+        self.assertEqual(calc_process_time(None, 1, 10), "")
 
     @patch("arm.ui.json_api.cfg")
     def test_format_job_start_uses_date_format(self, mock_cfg):

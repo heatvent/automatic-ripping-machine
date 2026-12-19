@@ -13,34 +13,34 @@
                 <div class="card-body col">
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item">
-                            Datetime: {{ stats['server_datetime'] }} <br>
-                            Timezone: {{ stats['server_timezone'] }}
+                            Date and Time: {{ stats['server_datetime'] }}<br>
+                            Time Zone: {{ stats['server_timezone'] }}
                         </li>
                         <li class="list-group-item">
                             Python Version: <code>{{ stats['python_version'] }}</code><br>
-                            A.R.M Version: <code>{{ stats['arm_version_local'] }}</code><br>
+                            ARM Version: <code>{{ stats['arm_version_local'] }}</code><br>
                             {% if not stats['updated'] %}
-                                <i>&nbsp;<a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/Docker-Upgrading" target="_blank">Update Available</a>,
-                                    Version:</i> <code>{{ stats['arm_version_remote'] }}</code><br>
+                                <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/Docker-Upgrading" target="_blank" rel="noopener">Update Available</a>:
+                                <code>{{ stats['arm_version_remote'] }}</code><br>
                             {% endif %}
-                            Current Git Version: <code>{{ stats['git_commit'] }}</code><br>
+                            Build: <code>{{ stats['git_commit'] }}</code><br>
                             IP Address: <code>{{ stats['machine_ip'] }}</code><br>
                         </li>
                         <li class="list-group-item">
                             Total Rips: <code>{{ stats['total_rips'] }}</code><br>
                             Movies Ripped: <code>{{ stats['movies_ripped'] }}</code><br>
                             Series Ripped: <code>{{ stats['series_ripped'] }}</code><br>
-                            Audio Ripped: <code>{{ stats['cds_ripped'] }}</code>
+                            CDs Ripped: <code>{{ stats['cds_ripped'] }}</code>
                         </li>
                     </ul>
                 </div>
             </div>
         </section>
         <p class="text-muted">
-            Live CPU, memory, storage, and hardware transcode support from this machine.
+            Live CPU, memory, storage, and hardware compression support on this machine.
             <form method="post" action="/updatesysinfo" class="d-inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn btn-link p-0 align-baseline">Refresh system information</button>
+                <button type="submit" class="btn btn-link p-0 align-baseline">Refresh</button>
             </form>
         </p>
         {% include 'settings/sysinfo.html' %}

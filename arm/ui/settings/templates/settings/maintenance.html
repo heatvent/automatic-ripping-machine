@@ -6,13 +6,13 @@
         </nav>
 
         <p class="maintenance-copy">
-            A backup zip contains your ARM config files and the job database.
+            A backup zip holds your ARM settings and the job history.
             Ripped media files are not included.
         </p>
         <div class="maintenance-stats" aria-label="Database counts">
             <span>Jobs: <strong>{{ maintenance_stats.total }}</strong></span>
             <span>Failed: <strong>{{ maintenance_stats.failed }}</strong></span>
-            <span>In progress: <strong>{{ maintenance_stats.unfinished }}</strong></span>
+            <span>In Progress: <strong>{{ maintenance_stats.unfinished }}</strong></span>
         </div>
 
         <section class="settings-section" id="maintenance-backup">
@@ -28,19 +28,19 @@
             </p>
             <div class="maintenance-actions">
                 <a class="btn btn-secondary" href="{{ url_for('route_settings.download_backup') }}">
-                    Download backup zip
+                    Download Backup Zip
                 </a>
             </div>
             <form class="maintenance-restore" method="post"
                   action="{{ url_for('route_settings.restore_backup') }}"
                   enctype="multipart/form-data">
                 {{ restore_form.hidden_tag() }}
-                <label class="sr-only" for="backup_file">Backup zip</label>
+                <label class="sr-only" for="backup_file">Backup Zip</label>
                 <input class="form-control" id="backup_file" name="backup_file" type="file"
                        accept=".zip,application/zip">
                 <button class="btn btn-secondary" type="submit"
                         {% if maintenance_stats.unfinished %}disabled{% endif %}>
-                    Restore backup
+                    Restore Backup
                 </button>
             </form>
             {% if maintenance_stats.unfinished %}
@@ -51,16 +51,16 @@
         <section class="settings-section" id="maintenance-jobs">
             <h5>Jobs</h5>
             <p class="maintenance-copy">
-                These actions remove rows from the database. They do not delete ripped files
-                on disk. In-progress rips are left alone.
+                These actions remove jobs from the history. They do not delete ripped files.
+                Jobs that are still running are left alone.
             </p>
             <form method="post" action="{{ url_for('route_settings.maintenance_action') }}"
-                  onsubmit="return confirm('Delete all failed jobs from the database?');">
+                  onsubmit="return confirm('Delete all failed jobs from the history?');">
                 {{ form.hidden_tag() }}
                 <input type="hidden" name="action" value="failed">
                 <button class="btn btn-danger" type="submit"
                         {% if not maintenance_stats.failed %}disabled{% endif %}>
-                    Delete {{ maintenance_stats.failed }} failed job{{ 's' if maintenance_stats.failed != 1 else '' }}
+                    Delete {{ maintenance_stats.failed }} Failed Job{{ 's' if maintenance_stats.failed != 1 else '' }}
                 </button>
             </form>
             <form class="maintenance-delete-all" method="post"
@@ -73,7 +73,7 @@
                        name="confirm_text" placeholder="Type DELETE" autocomplete="off">
                 <button class="btn btn-danger" type="submit"
                         {% if not maintenance_stats.finished %}disabled{% endif %}>
-                    Delete all finished jobs
+                    Delete All Finished Jobs
                 </button>
             </form>
         </section>

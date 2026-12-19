@@ -11,6 +11,29 @@ let activeJob = null;
 let actionType = null;
 var activeServers = [];
 var activeJobs = [];
+let homeLoaded = false;
+
+function flashHomeMessage(id, text) {
+    const box = $(id);
+    box.find(".alert-heading").text(text);
+    box.removeClass("d-none");
+    setTimeout(function () {
+        box.addClass("d-none");
+    }, 5000);
+}
+
+/* Show "Couldn't Save Your Pick" in the picker of this job (kept for a few polls). */
+function showPickError(jobId) {
+    pickErrors[String(jobId)] = Date.now();
+    const job = activeJobs.find(function (item) {
+        const parts = String(item.job_id).split("_");
+        return parts[0] === "0" && parts[1] === String(jobId);
+    });
+    const picker = job ? document.getElementById(`jobId${job.job_id}_playlist`) : null;
+    if (picker) {
+        picker.outerHTML = playlistPickerHtml(job, String(job.job_id).split("_"));
+    }
+}
 
 $(document).ready(function () {
     pushChildServers();
@@ -24,19 +47,18 @@ $(document).ready(function () {
             $("#m-body").append("<div class=\"d-flex justify-content-center\"><div class=\"spinner-border\" role=\"status\">" +
                                 "<span class=\"sr-only\">Loading...</span></div></div>");
             $.post(hrrref, function (data) {
+                $(MODEL_ID).modal("hide");
                 if (data.success && data.mode === "abandon") {
-                    $("#id" + activeJob).remove();
-                    $("#message1 .alert-heading").html("Job was successfully abandoned");
-                    $(MODEL_ID).modal("toggle");
-                    $("#message1").removeClass("d-none");
-                    setTimeout(
-                        function () {
-                            $("#message1").addClass("d-none");
-                        },
-                        5000
-                    );
+                    $("#jobId0_" + activeJob).remove();
+                    updateHomeEmptyState();
+                    flashHomeMessage("#message1", "Job Abandoned");
+                } else {
+                    flashHomeMessage("#message3", "Couldn't Abandon the Job. " + String(data.Error || data.error || "Try again."));
                 }
-            }, "json");
+            }, "json").fail(function () {
+                $(MODEL_ID).modal("hide");
+                flashHomeMessage("#message3", "Couldn't Abandon the Job. Try again.");
+            });
         }
     });
     $("#save-no").bind("click", function () {
@@ -58,15 +80,37 @@ $(document).ready(function () {
         const track = button.data("track");
         $.post("json?mode=select_playlist", {job: String(jobId), track: String(track)}, function (data) {
             if (data && data.success) {
+                delete pickErrors[String(jobId)];
                 refreshJobs();
             } else {
-                button.prop("disabled", false);
+                showPickError(jobId);
             }
         }, "json").fail(function () {
-            button.prop("disabled", false);
+            showPickError(jobId);
         });
     });
 });
+
+/**
+ * Set one line of a card ("Label: value", or just the value), hiding it while empty.
+ * @param {jQuery} item    Dom item to update
+ * @param {String} label    Label shown in bold, or "" for none
+ * @param text    value to show
+ * @param {Boolean} multiline    keep line breaks in the value
+ */
+function setCardLine(item, label, text, multiline) {
+    if (item[0] === undefined) {
+        return false;
+    }
+    const shown = hasText(text) ? String(text) : "";
+    const body = multiline ? escapeMultiline(shown) : escapeHtml(shown);
+    const html = label ? `<strong>${escapeHtml(label)}: </strong>${body}` : body;
+    if (item[0].innerHTML.replace(/\s+/g, " ").trim() !== html.replace(/\s+/g, " ").trim()) {
+        item[0].innerHTML = html;
+    }
+    item[0].hidden = !shown;
+    return true;
+}
 
 /**
  * Function to update the current progress
@@ -74,107 +118,52 @@ $(document).ready(function () {
  * @param    {Class} oldJob    Copy of old job
  */
 function updateProgress(job, oldJob) {
+    const jid = job.job_id;
+    const progressSection = $(`#jobId${jid}_progress_section`);
+    if (!progressSection[0]) {
+        return;
+    }
+    const progressBarDiv = $(`#jobId${jid}_progress`);
+    const transcoding = job.status === "transcoding" || job.status === "waiting_transcode";
+    const speedDiv = $(`#jobId${jid}_speed`);
+    const wantsBar = checkTranscodeStatus(job);
+    // Rebuild when the bar appears, goes away, or the speed line comes or goes.
+    if (!wantsBar || !progressBarDiv.length || transcoding !== Boolean(speedDiv.length)) {
+        const html = transcodingCheck(job);
+        if (progressSection[0].innerHTML.replace(/\s+/g, " ").trim() !== html.replace(/\s+/g, " ").trim()) {
+            progressSection[0].innerHTML = html;
+        }
+        return;
+    }
     const pct = Number(job.progress_round) || 0;
-    const jid = escapeHtml(job.job_id);
-    const subProgressBar = `<div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" 
-                             aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" 
-                             style="width: ${pct}%">
-                             <small class="justify-content-center d-flex position-absolute w-100" style="color: black; z-index: 2;">
-                             ${escapeHtml(job.progress)}%
-                             </small></div></div>`;
-    const mainProgressBar = `<div id="jobId${jid}_stage"><b>Stage: </b>${escapeMultiline(job.stage)}</div>
-                             <div id="jobId${jid}_progress" ><div class="progress">${subProgressBar}</div>
-                             <div id="jobId${jid}_eta"><b>ETA: </b>${escapeHtml(job.eta)}</div>` +
-        ((job.status === "transcoding" || job.status === "waiting_transcode")
-            ? `<div id="jobId${jid}_cur_fps"><b>CUR FPS: </b>${escapeHtml(job.cur_fps)}</div>
-                             <div id="jobId${jid}_avg_fps"><b>AVG FPS: </b>${escapeHtml(job.avg_fps)}</div>`
-            : "");
-    const progressSection = $(`#jobId${job.job_id}_progress_section`);
-    const stage = $(`#jobId${job.job_id}_stage`);
-    const eta = $(`#jobId${job.job_id}_eta`);
-    const progressBarDiv = $(`#jobId${job.job_id}_progress`)
-    if (checkTranscodeStatus(job)) {
-        // Catch if the progress section is empty and populate it
-        if (progressSection[0].innerHTML === "" || !progressBarDiv.length) {
-            progressSection[0].innerHTML = mainProgressBar;
+    if (job.progress_round !== oldJob.progress_round || job.progress !== oldJob.progress) {
+        const el = progressBarDiv[0].querySelector(".progress-bar");
+        if (el) {
+            el.style.width = `${pct}%`;
+            el.setAttribute("aria-valuenow", pct);
+            const small = el.querySelector("small");
+            if (small) {
+                small.innerText = `${job.progress}%`;
+            }
         } else {
-            if (job.progress_round !== oldJob.progress_round || job.progress !== oldJob.progress) {
-                let el = progressBarDiv[0].querySelector('.progress-bar');
-                if (el) {
-                    el.style.width = `${pct}%`;
-                    el.setAttribute('aria-valuenow', pct);
-                    let small = el.querySelector('small');
-                    if (small) small.innerText = `${job.progress}%`;
-                } else {
-                    progressBarDiv[0].innerHTML = `<div class="progress">${subProgressBar}`;
-                }
-            }
-            updateContents(stage, job, "Stage", job.stage);
-            updateContents(eta, job, "ETA", job.eta);
-
-            if (job.status === "transcoding" || job.status === "waiting_transcode") {
-                const curFpsDiv = $(`#jobId${job.job_id}_cur_fps`);
-                const avgFpsDiv = $(`#jobId${job.job_id}_avg_fps`);
-
-                if (job.cur_fps === undefined || job.cur_fps === '-1') {
-                    curFpsDiv.hide();
-                } else {
-                    curFpsDiv.show();
-                    updateContents(curFpsDiv, job, "CUR FPS", job.cur_fps);
-                }
-
-                if (job.avg_fps === undefined || job.avg_fps === '-1') {
-                    avgFpsDiv.hide();
-                } else {
-                    avgFpsDiv.show();
-                    updateContents(avgFpsDiv, job, "AVG FPS", job.avg_fps);
-                }
-            }
+            progressSection[0].innerHTML = transcodingCheck(job);
+            return;
         }
     }
+    setCardLine($(`#jobId${jid}_stage`), "", job.stage, true);
+    setCardLine($(`#jobId${jid}_eta`), "", job.eta, false);
+    if (transcoding) {
+        setCardLine(speedDiv, "Speed", fpsText(job), false);
+    }
 }
 
 /**
- * Checks if current job needs a stage/progress bar added
- * This is enabled for music discs to enable current ripping track in job.stage
- * @param job current job object
- * @returns {boolean} True if job is transcoding or disc is an audio disc
+ * Checks if current job needs a stage/progress bar (same rule as the card HTML).
+ * @param job current job
+ * @returns {boolean}
  */
 function checkTranscodeStatus(job) {
-    let status = false;
-    // HandBrake has the disc/files and should be outputting stage and eta
-    if (job.status === "transcoding" || job.status === "waiting_transcode") {
-        status = true;
-    }
-    // MakeMKV has the disc and should be outputting stage and eta
-    if (job.status === "ripping" && job.stage !== "" && job.progress) {
-        status = true;
-    }
-    // abcde is ripping the audio disc and is outputting stage and eta
-    if (job.disctype === "music" && job.stage !== "") {
-        status = true;
-    }
-    return status;
-}
-
-/**
- * Function to check and update the job values
- * @param {jQuery} item    Dom item to update
- * @param {Class} _job    Current job
- * @param {String} keyString    String that pairs with config item for display purposes
- * @param itemContents    item of job class to update
- */
-function updateContents(item, _job, keyString, itemContents) {
-    if (item[0] === undefined) {
-        return false;
-    }
-    const shown = (itemContents === undefined || itemContents === null ||
-        itemContents === "None" || itemContents === "null") ? "" : String(itemContents);
-    const html = `<b>${escapeHtml(keyString)}: </b>${escapeMultiline(shown)}`;
-    if (item[0].innerHTML.replace(/\s+/g, " ").trim() !== html.replace(/\s+/g, " ").trim()) {
-        item[0].innerHTML = html;
-    }
-    return true;
+    return progressBarShown(job);
 }
 
 /**
@@ -229,10 +218,8 @@ function updateJobItem(oldJob, job) {
         }
     }
     // Go through and update job values as needed
-    updateContents($(`#jobId${job.job_id}_year`), job, "Year", job.year);
-    updateContents($(`#jobId${job.job_id}_devpath`), job, "Device", job.devpath);
-    updateContents($(`#jobId${job.job_id}_video_type`), job, "Type",
-        (typeof jobTypeLabel === "function") ? jobTypeLabel(job) : job.video_type);
+    setCardLine($(`#jobId${job.job_id}_drive`), "Drive", job.drive_name, false);
+    setCardLine($(`#jobId${job.job_id}_video_type`), "Type", jobTypeLabel(job), false);
     updateProgress(job, oldJob);
     const picker = document.getElementById(`jobId${job.job_id}_playlist`);
     const nextPicker = (typeof playlistPickerHtml === "function")
@@ -244,10 +231,11 @@ function updateJobItem(oldJob, job) {
         picker.remove();
     }
     const errorBox = $(`#jobId${job.job_id}_errors`);
-    if (errorBox[0]) {
-        const errors = job.errors && job.errors !== "None" ? String(job.errors) : "";
-        if (errorBox[0].textContent !== errors) {
-            errorBox[0].textContent = errors;
+    const errorText = $(`#jobId${job.job_id}_errors_text`);
+    if (errorBox[0] && errorText[0]) {
+        const errors = jobErrorsText(job);
+        if (errorText[0].textContent !== errors) {
+            errorText[0].textContent = errors;
         }
         errorBox[0].hidden = !errors;
     }
@@ -297,6 +285,11 @@ function updateHomeEmptyState() {
     }
     const hasJobs = joblist.querySelectorAll(".col-md-4").length > 0;
     joblist.hidden = !hasJobs;
+    const empty = document.getElementById("home-empty");
+    if (empty) {
+        // Only after the job list has loaded once, so it doesn't flash on page load.
+        empty.hidden = hasJobs || !homeLoaded;
+    }
 }
 
 /**
@@ -362,6 +355,9 @@ function refreshJobs() {
                 --serverCount;
             },
             success: function (data) {
+                if (serverIndex === 0 && data && data.success !== undefined) {
+                    homeLoaded = true;
+                }
                 serverCount = refreshJobsSuccess(data, serverIndex, serverUrl, serverCount);
             },
             complete: function () {
@@ -386,6 +382,6 @@ function pushChildServers() {
             const href = safeUrl(value.trim(), "#");
             childLinks.push(`<a target="_blank" rel="noopener" href="${escapeHtml(href)}">${escapeHtml(value)}</a>`);
         });
-        childs.html(`Children: <br />${childLinks.join("<br />")}`);
+        childs.html(`<strong>Other ARM Servers</strong><br />${childLinks.join("<br />")}`);
     }
 }

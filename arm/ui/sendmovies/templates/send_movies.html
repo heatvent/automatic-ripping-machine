@@ -7,12 +7,12 @@
     }
 </style>
 <div class="container-fluid h-100 mx-auto">
-    <h1 class="page-heading">Send DVDs to API</h1>
+    <h1 class="page-heading">Send Titles to the ARM DVD Database</h1>
 
     <div class="jumbotron mb-5">
         <div class="row h-100 mx-auto align-items-center">
             <div class="col-sm-12 mx-auto">
-                <h2 class="page-heading text-center">Movies sent to the ARM API</h2>
+                <h2 class="page-heading text-center">Titles Sent</h2>
             </div>
         </div>
         <div class="row">
@@ -35,10 +35,10 @@
     $(document).ready(function () {
         const jobItems = {{ job_list }};
         $.each(jobItems, function (index, jobId) {
-            $("#currentTotal").html("<h3>Sending Job Progress: 0/" + jobItems.length + "</h3>");
+            $("#currentTotal").html("<h3>Sent 0 of " + jobItems.length + "</h3>");
             var jqxhr = $.post("/json", {mode: "send_item", job: jobId}, function (job) {
                 console.log(job);
-                $("#currentTotal").html("<h3>Sending Job Progress: " + currentJob + "/" + jobItems.length + "</h3>")
+                $("#currentTotal").html("<h3>Sent " + currentJob + " of " + jobItems.length + "</h3>")
                 $(".card-deck").prepend(addJobItem(job))
                 if (job.error !== "") {
                     $(`#jobId${job.job_id}`).addClass("alert-danger")
@@ -52,7 +52,7 @@
                 })
                 .always(function () {
                     ++currentJob;
-                    if (currentJob === jobItems.length) $(".loading-spinner").html("<h2 class='text-center'>Finished sending to API! Please check results below.</h2>")
+                    if (currentJob === jobItems.length) $(".loading-spinner").html("<h2 class='text-center'>Finished Sending</h2><p class='text-center'>Check the results below.</p>")
                         .addClass("alert-info").parent().removeClass("row")
                 });
         })

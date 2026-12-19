@@ -12,7 +12,7 @@ function hideModal() {
 
 function switchDelete() {
     $("#job-row-" + activeJob).remove();
-    $(MSG_1_ID).html("Job was successfully deleted");
+    $(MSG_1_ID).text("Job Deleted");
     hideModal();
     $("#message1").removeClass("d-none");
     setTimeout(function () {
@@ -22,7 +22,8 @@ function switchDelete() {
 
 function processFailedReturn(data) {
     $("#errorMessage").remove();
-    $("#message3").removeClass("d-none").append(`<div id="errorMessage"><hr>Error: ${escapeHtml(data.Error || data.error)}</div>`);
+    const reason = String((data && (data.Error || data.error)) || "Try again.");
+    $("#message3").removeClass("d-none").append(`<div id="errorMessage">${escapeHtml(reason)}</div>`);
     $(MODEL_ID).modal("hide");
     setTimeout(function () {
         $("#message3").addClass("d-none");
@@ -30,14 +31,14 @@ function processFailedReturn(data) {
 }
 
 function jobRowHtml(job) {
-    const title = (job.title_manual && job.title_manual !== "None") ? job.title_manual : (job.title || "Title unknown");
+    const title = titleManual(job);
     const cover = (typeof jobCoverHtml === "function")
         ? jobCoverHtml(job)
         : "";
     const logfile = encodeURIComponent(job.logfile || "");
     const logs = logfile
-        ? `<span class="log-action-links"><a href="logs?logfile=${logfile}&amp;mode=full">Full</a>
-           <a href="logs?logfile=${logfile}&amp;mode=armcat">ARM</a>
+        ? `<span class="log-action-links"><a href="logs?logfile=${logfile}&amp;mode=full">Full Log</a>
+           <a href="logs?logfile=${logfile}&amp;mode=armcat">Summary</a>
            <a href="logs?logfile=${logfile}&amp;mode=tail">Live</a>
            <a href="logreader?logfile=${logfile}&amp;mode=download">Download</a></span>`
         : "—";
@@ -48,8 +49,8 @@ function jobRowHtml(job) {
     const jidUrl = encodeURIComponent(job.job_id);
     return `<tr id="job-row-${jid}">
         <th scope="row" class="job-history-title"><a href="jobdetail?job_id=${jidUrl}">${cover}<span>${escapeHtml(title)}</span></a></th>
-        <td data-label="Started">${escapeHtml(job.start_time || "")}</td>
-        <td data-label="Duration">${escapeHtml(job.job_length || "")}</td>
+        <td data-label="Started">${escapeHtml(job.start_display || "—")}</td>
+        <td data-label="Duration">${escapeHtml(job.job_length || "—")}</td>
         <td data-label="Status">${badge}</td>
         <td class="log-actions" data-label="Log">${logs}</td>
         <td class="job-row-actions" data-label="Actions"><button type="button" class="btn btn-sm btn-primary job-actions" data-toggle="modal"
@@ -63,14 +64,14 @@ function fillJobsTable(results, emptyMessage) {
     tbody.html("");
     const values = results ? Object.keys(results).map(function (key) { return results[key]; }) : [];
     if (values.length === 0) {
-        $(MSG_1_ID).html(emptyMessage);
+        $(MSG_1_ID).text(emptyMessage);
         $("#message1").removeClass("d-none");
         return;
     }
     values.forEach(function (job) {
         tbody.append(jobRowHtml(job));
     });
-        $(MSG_1_ID).html("Matching rips");
+    $(MSG_1_ID).text("Search Results");
     $("#message1").removeClass("d-none");
     setTimeout(function () {
         $("#message1").addClass("d-none");
@@ -82,7 +83,7 @@ function proccessReturn(data) {
         if (data.mode === "delete") {
             switchDelete();
         } else if (data.mode === "search" || data.mode === "success" || data.mode === "fail") {
-            fillJobsTable(data.results, "No rips match");
+            fillJobsTable(data.results, "No Jobs Match");
             hideModal();
         } else {
             hideModal();
@@ -133,7 +134,7 @@ $(document).ready(function () {
             $.post(hrrref, function (data) {
                 proccessReturn(data);
             }, "json").fail(function (xhr) {
-                processFailedReturn(xhr.responseJSON || {error: "Request failed"});
+                processFailedReturn(xhr.responseJSON || {error: "Try again."});
             });
         }
     });

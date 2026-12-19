@@ -6,7 +6,7 @@
             <a href="#abcde-{{ group.id }}">{{ group.title }}</a>
             {% endfor %}
         </nav>
-        <p class="text-muted">ARM names the job from MusicBrainz and passes that artist and album to abcde for the files. Album Lookup is only the fallback if identification failed. CD Ripper Config File updates <code>arm.yaml</code>; the rest update <code>abcde.conf</code>.</p>
+        <p class="text-muted">ARM names the album from MusicBrainz and uses that artist and album for the file names. Album Lookup is only used if that fails. CD Ripper Config File is saved with the other ARM settings; everything else here is saved in the CD ripper's own config file.</p>
         <form id="abcdeSettings" name="abcdeSettings" method="post" action="" novalidate>
             {{ form.hidden_tag() }}
             {% for group in abcde_groups %}
@@ -18,28 +18,28 @@
                         {{ setting_caption(field.key, field.label) }}
                         {% if field.kind == 'yn' %}
                             <select class="form-control custom-select" aria-label="{{ field.key }}" name="{{ field.key }}"
-                                    {% if abcde_read_only %}disabled="" title="abcde.conf is read-only"{% endif %}>
+                                    {% if abcde_read_only %}disabled="" title="CD Ripper Config Is Read-Only"{% endif %}>
                                 <option value="y"{% if field.value in ['y', 'Y', 'yes', 'true'] %} selected{% endif %}>Yes</option>
                                 <option value="n"{% if field.value not in ['y', 'Y', 'yes', 'true'] %} selected{% endif %}>No</option>
                             </select>
                         {% elif field.kind == 'enum' %}
                             <select class="form-control custom-select" aria-label="{{ field.key }}" name="{{ field.key }}"
-                                    {% if abcde_read_only %}disabled="" title="abcde.conf is read-only"{% endif %}>
+                                    {% if abcde_read_only %}disabled="" title="CD Ripper Config Is Read-Only"{% endif %}>
                                 {% for opt, opt_label in field.choices %}
                                     <option value="{{ opt }}"{% if field.value == opt %} selected{% endif %}>{{ opt_label }}</option>
                                 {% endfor %}
                                 {% if field.value and field.value not in field.choice_values %}
-                                    <option value="{{ field.value }}" selected>{{ field.value }} (current)</option>
+                                    <option value="{{ field.value }}" selected>{{ field.value }} (Current)</option>
                                 {% endif %}
                             </select>
                         {% elif field.kind == 'int' %}
                             <input type="number" class="form-control" aria-label="{{ field.key }}" name="{{ field.key }}"
                                    value="{{ field.value }}" min="{{ field.minimum or 0 }}" max="{{ field.maximum or 99 }}"
-                                   {% if abcde_read_only %}disabled="" title="abcde.conf is read-only"{% endif %}>
+                                   {% if abcde_read_only %}disabled="" title="CD Ripper Config Is Read-Only"{% endif %}>
                         {% else %}
                             <input type="text" class="form-control" aria-label="{{ field.key }}" name="{{ field.key }}"
                                    value="{{ field.value }}"
-                                   {% if abcde_read_only %}disabled="" title="abcde.conf is read-only"{% endif %}>
+                                   {% if abcde_read_only %}disabled="" title="CD Ripper Config Is Read-Only"{% endif %}>
                         {% endif %}
                         {{ setting_info(field.key, field.help, field.label) }}
                     </div>
@@ -52,8 +52,8 @@
                     {{ setting_caption('ABCDE_CONFIG_FILE', setting_label('ABCDE_CONFIG_FILE')) }}
                     <input type="text" class="form-control" aria-label="ABCDE_CONFIG_FILE" name="ABCDE_CONFIG_FILE"
                            value="{{ settings.get('ABCDE_CONFIG_FILE', '') }}"
-                           {% if ripper_read_only %}disabled="" title="arm.yaml is read-only"{% endif %}>
-                    {{ setting_info('ABCDE_CONFIG_FILE', jsoncomments.get('ABCDE_CONFIG_FILE') or 'Path to the abcde.conf used for audio CD rips.', setting_label('ABCDE_CONFIG_FILE')) }}
+                           {% if ripper_read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
+                    {{ setting_info('ABCDE_CONFIG_FILE', jsoncomments.get('ABCDE_CONFIG_FILE') or 'Path to the CD ripper config file used for audio CD rips.', setting_label('ABCDE_CONFIG_FILE')) }}
                 </div>
                 <div class="invalid-feedback setting-error" data-error-for="ABCDE_CONFIG_FILE" hidden></div>
                 </div>

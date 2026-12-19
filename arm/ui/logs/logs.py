@@ -29,7 +29,19 @@ def logs():
     logfile = request.args['logfile']
     session["page_title"] = "Log"
 
-    return render_template('logview.html', file=logfile, mode=mode)
+    return render_template('logview.html', file=logfile, mode=mode, log_title=_log_job_title(logfile))
+
+
+def _log_job_title(logfile):
+    """"Inception (2010)" for a rip's log, or "" for system logs."""
+    try:
+        job = Job.query.filter_by(logfile=logfile).order_by(Job.job_id.desc()).first()
+    except Exception:  # noqa: BLE001
+        return ""
+    if job is None:
+        return ""
+    from arm.ui.jobs.jobs import job_title
+    return job_title(job)
 
 
 @route_logs.route('/listlogs', defaults={'path': ''})

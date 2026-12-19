@@ -1,9 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Parameter Changer{% endblock %}
+{% block title %}Edit Rip Settings{% endblock %}
 {% block nav %}{{ super() }}{% endblock %}
 {% block content %}
     <div class="alert alert-success d-none" role="alert" id="save-status">
-        <p class="alert-heading">Settings saved</p>
+        <p class="alert-heading">Settings Saved</p>
+    </div>
+    <div class="alert alert-danger d-none" role="alert" id="save-failed">
+        <p class="alert-heading mb-0">Couldn't Save the Settings</p>
+        <p class="mb-0">Check the values and try again.</p>
     </div>
     <div class="container justify-content-center">
         <div class="row justify-content-center" style="flex-wrap: nowrap">
@@ -37,28 +41,26 @@
                         </div>
                         {{ form.MINLENGTH }}
                         <div class="invalid-tooltip" id="MINLENGTH_INVALID">
-                            errors
+                            Enter a whole number of seconds.
                         </div>
                     </div>
 
                     <div class="input-group mb-3 flex-nowrap">
                         <div class="input-group-prepend">
-                            <span class="input-group-text">{{ form.MAXLENGTH.label }} </span>
+                            <span class="input-group-text">{{ form.MAXLENGTH.label }}</span>
                         </div>
                         {{ form.MAXLENGTH }}
                         <div id="MAXLENGTH_INVALID" class="invalid-tooltip">
-                            Title can't be blank
+                            Enter a whole number of seconds.
                         </div>
                     </div>
                     <input name="mode" value="change_job_params" hidden>
                     <input name="config_id" value="{{ config.CONFIG_ID }}" hidden>
-                    <button class="btn btn-info btn-lg btn-block" type="submit">Submit</button>
+                    <button class="btn btn-info btn-lg btn-block" type="submit">Save</button>
                 </form>
             </div>
         </div>
     </div>
-
-    {{ conf }}
 
     <script type="application/javascript">
         $(function () {
@@ -68,12 +70,16 @@
                     url: sendTo,
                     data: formToSend.serialize()
                 }).done(function (data) {
-                    if (data.success === true) {
-                        $("#save-status").removeClass("d-none");
-                        window.setTimeout(function () {
-                            $("#save-status").addClass("d-none");
-                        }, 4000);
-                    }
+                    const box = (data && data.success === true) ? $("#save-status") : $("#save-failed");
+                    box.removeClass("d-none");
+                    window.setTimeout(function () {
+                        box.addClass("d-none");
+                    }, 4000);
+                }).fail(function () {
+                    $("#save-failed").removeClass("d-none");
+                    window.setTimeout(function () {
+                        $("#save-failed").addClass("d-none");
+                    }, 4000);
                 });
             }
 
@@ -83,7 +89,6 @@
             });
             {% for field, errors in form.errors.items() %}
                 $("[name='{{field}}']").addClass("is-invalid");
-                $("div#{{ field }}_INVALID").html("{{ errors }}");
             {% endfor %}
 
         });

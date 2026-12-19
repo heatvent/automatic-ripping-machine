@@ -38,39 +38,39 @@
                 {{ setting_caption(k, setting_label(k)) }}
                 {% if k in boolean_setting_keys %}
                     <select class="form-control custom-select" aria-label="{{ k }}" name="{{ k }}"
-                            {% if read_only %}disabled="" title="arm.yaml is read-only"{% endif %}>
+                            {% if read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
                         <option value="true"{% if v|as_bool %} selected{% endif %}>Yes</option>
                         <option value="false"{% if not v|as_bool %} selected{% endif %}>No</option>
                     </select>
                 {% elif k in enum_setting_choices %}
                     <select class="form-control custom-select" aria-label="{{ k }}" name="{{ k }}"
-                            {% if read_only %}disabled="" title="arm.yaml is read-only"{% endif %}>
+                            {% if read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
                         {% for opt, opt_label in enum_setting_choices[k] %}
                             <option value="{{ opt }}"{% if v|string == opt %} selected{% endif %}>{{ opt_label }}</option>
                         {% endfor %}
                         {% set enum_vals = enum_setting_values[k] %}
                         {% if v|string not in enum_vals %}
-                            <option value="{{ v }}" selected>{{ v }} (current)</option>
+                            <option value="{{ v }}" selected>{{ v }} (Current)</option>
                         {% endif %}
                     </select>
                 {% elif k in integer_setting_keys %}
                     <input type="number" class="form-control" aria-label="{{ k }}" name="{{ k }}"
                            value="{{ v }}" inputmode="numeric"
                            {% if k in port_setting_keys %}min="1" max="65535"{% else %}min="0"{% endif %}
-                           {% if read_only %}disabled="" title="arm.yaml is read-only"{% endif %}>
+                           {% if read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
                 {% elif k == 'CHMOD_VALUE' %}
                     <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}"
                            value="{{ v }}" pattern="[0-7]{3,4}" maxlength="4"
-                           {% if read_only %}disabled="" title="arm.yaml is read-only"{% endif %}>
+                           {% if read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
                 {% else %}
                     <input type="{% if k in secret_setting_keys %}password{% else %}text{% endif %}"
                            class="form-control" aria-label="{{ k }}" name="{{ k }}"
-                           placeholder="{% if k in secret_setting_keys %}unchanged{% else %}{{ v }}{% endif %}"
+                           placeholder="{% if k in secret_setting_keys %}Unchanged{% else %}{{ v }}{% endif %}"
                            value="{% if k in secret_setting_keys %}{{ v|mask_secret }}{% else %}{{ v }}{% endif %}"
                            aria-describedby="{{ k }}"
                            autocomplete="{% if k in secret_setting_keys %}off{% else %}on{% endif %}"
                            {% if read_only %}
-                             disabled="" title="arm.yaml is read-only"
+                             disabled="" title="Settings File Is Read-Only"
                            {% endif %}>
                 {% endif %}
                 {{ setting_info(k, jsoncomments.get(k) or 'No description is available for this setting.', setting_label(k)) }}

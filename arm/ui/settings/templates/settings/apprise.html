@@ -1,10 +1,9 @@
 {% from 'macros/settings.html' import setting_caption %}
 <section class="settings-section" id="apprise-config">
-    <h5>Apprise Tokens</h5>
+    <h5>Service Tokens</h5>
     <p class="text-muted">
-        Service tokens below are stored in the Apprise file, not arm.yaml.
-        Fill in the service you use. In Docker the default file is
-        <code>/etc/arm/config/apprise.yaml</code>.
+        These tokens are kept in a separate notification services file, not with the other settings.
+        Fill in only the services you use.
     </p>
     <form method="post" action="/testapprise" class="d-inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -20,11 +19,11 @@
         <div class="input-group mb-1">
             {{ setting_caption(k, setting_label(k)) }}
             <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}"
-                   placeholder="unchanged"
+                   placeholder="Unchanged"
                    value="{{ v|mask_secret }}" aria-describedby="{{ k }}"
                    autocomplete="off"
                    {% if apprise_read_only %}
-                     disabled="" title="apprise.yaml is read-only"
+                     disabled="" title="Notification Services File Is Read-Only"
                    {% endif %}>
         </div>
         </div>
@@ -32,8 +31,8 @@
         {% if ns.unused %}
         <p class="mb-0">
             <button type="button" class="btn btn-link btn-sm px-0" id="appriseShowUnused"
-                    data-show-label="Show {{ ns.unused }} unused services">
-                Show {{ ns.unused }} unused services
+                    data-show-label="Show {{ ns.unused }} Unused Services">
+                Show {{ ns.unused }} Unused Services
             </button>
         </p>
         {% endif %}

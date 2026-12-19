@@ -74,7 +74,7 @@ class TestJobWorkflowStatus(unittest.TestCase):
 
     def test_finished_labels_unchanged(self):
         job = SimpleNamespace(status="success", disctype="dvd", video_type="movie", config=None)
-        self.assertEqual(job_workflow_status(job), "Success")
+        self.assertEqual(job_workflow_status(job), "Completed")
 
 
 if __name__ == "__main__":

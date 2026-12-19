@@ -566,7 +566,7 @@ def fix_permissions(j_id):
         return_json["success"] = True
     except Exception as error:
         app.logger.error(f"Permissions setting failed as: {error}")
-        return_json["Error"] = str(f"Permissions setting failed as: {error}")
+        return_json["Error"] = "Couldn't set permissions on every file."
     return return_json
 
 

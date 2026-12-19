@@ -6,11 +6,11 @@ Audio CDs: MusicBrainz then abcde into Completed.
 from arm.config.config_utils import yaml_is_true
 
 _STATUS_FALLBACK = {
-    "success": "Success",
+    "success": "Completed",
     "fail": "Failed",
     "waiting_manual": "Waiting for Title",
     "waiting_playlist": "Pick Title",
-    "active": "Active",
+    "active": "Starting",
     "ripping": "Ripping",
     "waiting": "Waiting",
     "info": "Reading Disc",

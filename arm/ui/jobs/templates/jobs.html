@@ -14,7 +14,7 @@
                     </button>
                 </div>
                 <div class="modal-body">
-                    <p id="m-body">This item will be permanently deleted and cannot be recovered. Are you sure?</p>
+                    <p id="m-body">The job is removed from History. This can't be undone.</p>
                 </div>
                 <div class="modal-footer">
                     <button id="save-no" type="button" class="btn btn-secondary" data-dismiss="modal">No</button>
@@ -24,21 +24,22 @@
         </div>
     </div>
     <div id="message1" class="alert alert-success d-none" role="alert">
-        <p class="alert-heading">Job was deleted successfully</p>
+        <p class="alert-heading">Job Deleted</p>
     </div>
     <div id="message2" class="alert alert-danger text-center d-none" role="alert"></div>
     <div id="message3" class="alert alert-danger d-none" role="alert">
-        <p class="alert-heading">There was a problem with your request</p>
+        <p class="alert-heading">Couldn't Delete the Job</p>
     </div>
 
     <div class="row db-toolbar jobs-toolbar align-items-center">
         <div class="col-md-5 mb-2">
             <input type="search" class="form-control form-control-sm" id="searchquery"
-                   placeholder="Search titles" autocomplete="off">
+                   placeholder="Search Titles" autocomplete="off">
+            <div class="invalid-feedback">Type at least 2 characters.</div>
         </div>
         <div class="col-md-7 mb-2 text-md-right jobs-filters">
             <button id="save-get-all" type="button" class="jobs-filter-btn status-badge">All</button>
-            <button id="save-get-success" type="button" class="jobs-filter-btn status-badge status-success">Successful</button>
+            <button id="save-get-success" type="button" class="jobs-filter-btn status-badge status-success">Completed</button>
             <button id="save-get-failed" type="button" class="jobs-filter-btn status-badge status-fail">Failed</button>
         </div>
     </div>
@@ -52,11 +53,11 @@
                     {% endwith %}
                     <div class="jobs-table-wrap">
                         <table class="table table-striped" id="jobsTable">
-                            <caption>Previous rips — open a log from the rip it belongs to</caption>
+                            <caption>Past Jobs</caption>
                             <thead class="tablesorterhead thead-dark">
                             <tr>
                                 <th scope="col" style="cursor: pointer;">Title</th>
-                                <th scope="col" style="cursor: pointer;">Start Time</th>
+                                <th scope="col" style="cursor: pointer;">Started</th>
                                 <th scope="col" style="cursor: pointer;">Duration</th>
                                 <th scope="col" style="cursor: pointer;">Status</th>
                                 <th scope="col" data-sorter="false">Log</th>
@@ -81,17 +82,17 @@
                                             <img src="{{ url_for('static', filename='img/none.png') }}" alt="" loading="lazy">
                                         {% endif %}
                                         </span>
-                                        <span>{{ job.title|truncate(50, True) if job.title else 'Title unknown' }}</span>
+                                        <span>{{ job_title(job)|truncate(57, True) }}</span>
                                     </a>
                                 </th>
-                                <td data-label="Started">{{ job.start_time.strftime(date_format) if job.start_time is not none }}</td>
-                                <td data-label="Duration">{{ job.job_length }}</td>
+                                <td data-label="Started">{{ job.start_time.strftime(date_format) if job.start_time is not none else "—" }}</td>
+                                <td data-label="Duration">{{ job.job_length or "—" }}</td>
                                 <td data-label="Status">{{ status_badge(job.status, job=job) }}</td>
                                 <td class="log-actions" data-label="Log">
                                     {% if job.logfile %}
                                         <span class="log-action-links">
-                                        <a href="logs?logfile={{ job.logfile }}&mode=full">Full</a>
-                                        <a href="logs?logfile={{ job.logfile }}&mode=armcat">ARM</a>
+                                        <a href="logs?logfile={{ job.logfile }}&mode=full">Full Log</a>
+                                        <a href="logs?logfile={{ job.logfile }}&mode=armcat">Summary</a>
                                         <a href="logs?logfile={{ job.logfile }}&mode=tail">Live</a>
                                         <a href="logreader?logfile={{ job.logfile }}&mode=download">Download</a>
                                         </span>
@@ -130,7 +131,7 @@
                         <tr>
                             <th scope="col">Log File</th>
                             <th scope="col">Created</th>
-                            <th scope="col">Size (KB)</th>
+                            <th scope="col">Size</th>
                             <th scope="col" data-sorter="false">View</th>
                         </tr>
                         </thead>
@@ -141,8 +142,8 @@
                                 <td data-label="Created">{{ file[2] }}</td>
                                 <td data-label="Size">{{ file[3] }}</td>
                                 <td class="log-actions" data-label="View">
-                                    <a href="logs?logfile={{ file[0] }}&mode=full">Full</a>
-                                    <a href="logs?logfile={{ file[0] }}&mode=armcat">ARM</a>
+                                    <a href="logs?logfile={{ file[0] }}&mode=full">Full Log</a>
+                                    <a href="logs?logfile={{ file[0] }}&mode=armcat">Summary</a>
                                     <a href="logs?logfile={{ file[0] }}&mode=tail">Live</a>
                                     <a href="logreader?logfile={{ file[0] }}&mode=download">Download</a>
                                 </td>

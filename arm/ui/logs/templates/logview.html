@@ -3,12 +3,12 @@
 {% block content %}
 <div class="container content">
     <p class="mb-2"><a href="jobs">&larr; Back to History</a></p>
-    <h1 class="page-heading">Log: {{ file }}</h1>
+    <h1 class="page-heading">Log: {{ log_title or file }}</h1>
     <p class="log-actions mb-2">
-        <a href="logs?logfile={{ file }}&mode=full"{% if mode == 'full' %} class="is-current"{% endif %}>full</a>
-        <a href="logs?logfile={{ file }}&mode=armcat"{% if mode == 'armcat' %} class="is-current"{% endif %}>arm</a>
-        <a href="logs?logfile={{ file }}&mode=tail"{% if mode == 'tail' %} class="is-current"{% endif %}>live</a>
-        <a href="logreader?logfile={{ file }}&mode=download">download</a>
+        <a href="logs?logfile={{ file }}&mode=full"{% if mode == 'full' %} class="is-current"{% endif %}>Full Log</a>
+        <a href="logs?logfile={{ file }}&mode=armcat"{% if mode == 'armcat' %} class="is-current"{% endif %}>Summary</a>
+        <a href="logs?logfile={{ file }}&mode=tail"{% if mode == 'tail' %} class="is-current"{% endif %}>Live</a>
+        <a href="logreader?logfile={{ file }}&mode=download">Download</a>
     </p>
     <p id="log-status" class="small text-muted mb-2" role="status"></p>
     <div id="log">
@@ -86,8 +86,7 @@
                     etag = response.headers.get("ETag") || "";
                     const type = (response.headers.get("content-type") || "").toLowerCase();
                     if (!response.ok || type.indexOf("text/plain") === -1) {
-                        statusEl.textContent = "Could not load log"
-                            + (response.ok ? "" : " (" + response.status + ")");
+                        statusEl.textContent = "Couldn't Load the Log";
                         if (!sawContent) {
                             setWaiting();
                         }
@@ -102,7 +101,7 @@
                     applyText(text);
                 })
                 .catch(function () {
-                    statusEl.textContent = "Could not load log";
+                    statusEl.textContent = "Couldn't Load the Log";
                     if (!sawContent) {
                         setWaiting();
                     }

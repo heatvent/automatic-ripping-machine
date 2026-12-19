@@ -110,6 +110,17 @@ def check_fstab():
     logging.error("No fstab entry found.  ARM will likely fail.")
 
 
+def _already_notified(error):
+    """True when this failure (or one it wraps) already sent its own notification."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        if getattr(error, "user_notified", False):
+            return True
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return False
+
+
 def main():
     """main disc processing function"""
     logging.info("Starting Disc identification")
@@ -143,7 +154,8 @@ def main():
         if utils.rip_music(job, log_file):
             # abcde is done with the disc; free the tray before notify/Emby work.
             job.eject()
-            utils.notify(job, constants.NOTIFY_TITLE, f"Music CD: {job.title} {constants.PROCESS_COMPLETE}")
+            utils.notify(job, constants.NOTIFY_RIP_COMPLETE,
+                         f"{utils.notify_name(job)} is ready in your library.")
             utils.scan_emby()
             job.status = JobState.SUCCESS.value
             db.session.commit()
@@ -158,7 +170,9 @@ def main():
         logging.info("Disc identified as data")
         if utils.rip_data(job):
             job.eject()
-            utils.notify(job, constants.NOTIFY_TITLE, f"Data disc: {job.label} copying complete. ")
+            utils.notify(job, constants.NOTIFY_RIP_COMPLETE,
+                         f"The data disc {utils.notify_name(job)} is copied."
+                         if job.label else "The data disc is copied.")
             job.status = JobState.SUCCESS.value
             db.session.commit()
         else:
@@ -287,24 +301,23 @@ if __name__ == "__main__":
         final_status = JobState.FAILURE.value
         final_errors = str(error)
         try:
-            if job:
-                title = None
+            if _already_notified(error):
+                logging.info("The user was already notified about this failure.")
+            elif job:
                 try:
-                    title = job.title
+                    name = utils.notify_name(job)
                 except Exception:  # noqa: BLE001
-                    pass
+                    name = "this disc"
                 utils.notify(
                     job,
-                    constants.NOTIFY_TITLE,
-                    f"ARM encountered a fatal error processing {title}. "
-                    f"Check the logs for more details. {error}"
+                    constants.NOTIFY_RIP_FAILED,
+                    f"Something went wrong with {name}. See the log for details."
                 )
             else:
                 utils.notify(
                     None,
-                    constants.NOTIFY_TITLE,
-                    f"ARM encountered a fatal error during job setup. "
-                    f"Check the logs for more details. {error}"
+                    constants.NOTIFY_RIP_FAILED,
+                    "Something went wrong while starting a job. See the log for details."
                 )
         except Exception as notify_error:  # noqa: BLE001
             logging.error(f"Could not send the failure notification: {notify_error}")

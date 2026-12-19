@@ -12,22 +12,22 @@ from arm.config.config_utils import (
 SETTING_LABELS = {
     "ARM_NAME": "Machine Name",
     "ARM_CHILDREN": "Child ARM Servers",
-    "PREVENT_99": "Block DVD Track 99 DRM",
-    "ARM_CHECK_UDF": "Identify UDF Data vs Video",
+    "PREVENT_99": "Block DVD Title 99 Protection",
+    "ARM_CHECK_UDF": "Check Data vs Video Discs",
     "GET_VIDEO_TITLE": "Look Up Video Titles",
     "ARM_API_KEY": "ARM Title API Key",
-    "DISABLE_LOGIN": "Disable UI Login",
+    "DISABLE_LOGIN": "Disable Sign-In",
     "SKIP_TRANSCODE": "Skip Transcoding",
     "VIDEOTYPE": "Video Type",
-    "MINLENGTH": "Minimum Title Length (s)",
-    "MAXLENGTH": "Maximum Title Length (s)",
+    "MINLENGTH": "Minimum Title Length (Seconds)",
+    "MAXLENGTH": "Maximum Title Length (Seconds)",
     "MANUAL_WAIT": "Wait for Manual Title",
-    "MANUAL_WAIT_TIME": "Manual Wait Time (s)",
+    "MANUAL_WAIT_TIME": "Manual Wait Time (Seconds)",
     "DATE_FORMAT": "Date Format",
-    "CLOCK_FORMAT": "Clock",
+    "CLOCK_FORMAT": "Clock Format",
     "ALLOW_DUPLICATES": "Allow Duplicate Rips",
     "MAX_CONCURRENT_TRANSCODES": "Max Concurrent Transcodes",
-    "MAX_CONCURRENT_MAKEMKVINFO": "Max Concurrent Rips",
+    "MAX_CONCURRENT_MAKEMKVINFO": "Max Discs Identified at Once",
     "DATA_RIP_PARAMETERS": "Data Disc Extra Arguments",
     "METADATA_PROVIDER": "Metadata Provider",
     "GET_AUDIO_TITLE": "CD Title Source",
@@ -72,9 +72,9 @@ SETTING_LABELS = {
     "FFMPEG_CLI": "FFmpeg Program",
     "FFMPEG_LOCAL": "Local FFmpeg Program",
     "USE_FFMPEG": "Use FFmpeg Instead of HandBrake",
-    "MAINFEATURE": "Main Title Only",
+    "MAINFEATURE": "Main Movie Only",
     "MAIN_TITLE_PICK": "Main Title Pick",
-    "MAIN_TITLE_ASK_SECONDS": "Ask Which Version (s)",
+    "MAIN_TITLE_ASK_SECONDS": "Ask Which Version (Seconds)",
     "HB_ARGS_DVD": "Extra DVD Arguments",
     "HB_ARGS_BD": "Extra Blu-ray Arguments",
     "EMBY_REFRESH": "Refresh Emby Library",
@@ -100,10 +100,10 @@ SETTING_LABELS = {
     "TMDB_API_KEY": "TMDb API Key",
     "JSON_URL": "JSON Webhook URL",
     "APPRISE": "Apprise Config File",
-    "index_refresh": "Home Refresh Interval (ms)",
+    "index_refresh": "Home Refresh Interval (Milliseconds)",
     "database_limit": "History per Page",
     # Unused leftover; hidden on the Web UI form. Label kept for comments.json.
-    "notify_refresh": "Notification Display Time (ms)",
+    "notify_refresh": "Notification Display Time (Milliseconds)",
 }
 
 GENERAL_SETTING_GROUPS = (
@@ -127,27 +127,28 @@ GENERAL_SETTING_GROUPS = (
 
 SETTING_GROUP_INTROS = {
     "identify": (
-        "Look up the disc title before MakeMKV starts."
+        "Look up the disc's title before ripping starts."
     ),
     "tracks": (
-        "Which titles MakeMKV rips from a movie disc."
+        "Which titles are ripped from a movie disc."
     ),
     "rip": (
-        "MakeMKV writes decrypted MKV files to Raw. The tray ejects when this finishes."
+        "The disc is copied losslessly to MKV files. The tray ejects when this finishes."
     ),
     "transcode": (
-        "Skip Transcoding copies Raw to Completed and does not run HandBrake or FFmpeg. "
-        "Max Concurrent Transcodes limits whichever encoder is used."
+        "Skip Transcoding keeps the lossless rip as the final file and does not compress it. "
+        "Max Concurrent Transcodes limits how many compressions run at once."
     ),
     "handbrake": (
         "Used when Skip Transcoding is No and Use FFmpeg Instead of HandBrake is No."
     ),
     "ffmpeg": (
         "Used only when Use FFmpeg Instead of HandBrake is Yes. Experimental. "
-        "Max Concurrent Transcodes still limits how many FFmpeg jobs run at once."
+        "Max Concurrent Transcodes still limits how many run at once."
     ),
     "copy": (
-        "Final library folder. Keep Raw and Transcode on local disk; Completed can be a share."
+        "Where finished rips go. Keep the Raw Rip Folder and Transcode Folder on a local disk; "
+        "the Completed Folder and Movie Library Share can be network shares."
     ),
 }
 
@@ -156,12 +157,12 @@ RIPPER_SETTING_GROUPS = (
         "GET_VIDEO_TITLE", "VIDEOTYPE", "METADATA_PROVIDER", "OMDB_API_KEY",
         "TMDB_API_KEY", "ARM_API_KEY",
     )),
-    ("tracks", "Tracks to Rip", (
+    ("tracks", "Titles to Rip", (
         "MINLENGTH", "MAXLENGTH", "MAINFEATURE", "MAIN_TITLE_PICK",
         "MAIN_TITLE_ASK_SECONDS", "PREVENT_99",
         "ARM_CHECK_UDF", "RIP_POSTER", "DATA_RIP_PARAMETERS",
     )),
-    ("rip", "Rip with MakeMKV", (
+    ("rip", "Ripping", (
         "RIPMETHOD", "MKV_LANG", "MKV_VIDEO", "MKV_AUDIO",
         "MKV_INCLUDE_CORE", "MKV_EXCLUDE_COMMENTARY", "MKV_SUBTITLES",
         "MAKEMKV_PERMA_KEY", "MKV_ARGS", "MAX_CONCURRENT_MAKEMKVINFO", "DELRAWFILES",
@@ -229,8 +230,23 @@ INTEGER_SETTING_KEYS = frozenset({
 PORT_SETTING_KEYS = frozenset({"WEBSERVER_PORT", "EMBY_PORT"})
 
 
+# Words in generated labels (mostly notification service tokens) that read
+# better in their usual spelling.
+_LABEL_WORDS = {
+    "Id": "ID", "Api": "API", "Apikey": "API Key", "Url": "URL", "Pass": "Password",
+    "Tokena": "Token A", "Tokenb": "Token B", "Tokenc": "Token C",
+    "Projectid": "Project ID", "Tenantid": "Tenant ID", "Serverkey": "Server Key",
+    "Providerkey": "Provider Key", "Phoneno": "Phone Number", "Frommail": "From Email",
+    "Adminuser": "Admin User", "Adminpass": "Admin Password", "Accountemail": "Account Email",
+    "Messagehook": "Message Hook", "Botname": "Bot Name", "Msteams": "Microsoft Teams",
+}
+
+
 def setting_label(key):
-    return SETTING_LABELS.get(key, key.replace("_", " ").title())
+    if key in SETTING_LABELS:
+        return SETTING_LABELS[key]
+    words = key.replace("_", " ").title().split()
+    return " ".join(_LABEL_WORDS.get(word, word) for word in words)
 
 
 def strip_comment_hashes(comment):
@@ -249,13 +265,13 @@ def strip_comment_hashes(comment):
 
 
 def format_setting_help(key, comment):
-    """Popover body: user-facing comment text, then YAML key for traceability."""
+    """Popover body: user-facing comment text, then a small muted config key line."""
     body = strip_comment_hashes(comment)
     if not body:
         body = "No description is available for this setting."
     safe_key = html_module.escape(str(key or ""))
     safe_body = html_module.escape(body)
-    return f"{safe_body}\n\nYAML key: <code>{safe_key}</code>"
+    return f'{safe_body}\n<small class="text-muted">Config Key: {safe_key}</small>'
 
 
 def grouped_setting_keys(settings, groups=None, leftovers=True, exclude_keys=None):
@@ -349,7 +365,7 @@ def _validate_ripper_lengths(errors, values):
     try:
         if min_len not in (None, "") and max_len not in (None, ""):
             if int(min_len) > int(max_len):
-                errors["MAXLENGTH"] = "Must be greater than or equal to minimum title length."
+                errors["MAXLENGTH"] = "Must be at least the Minimum Title Length."
     except ValueError:
         pass
 

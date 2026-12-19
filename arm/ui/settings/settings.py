@@ -547,7 +547,7 @@ def _save_cd_yaml_fields(form_data):
         ui_utils.write_arm_yaml(arm_cfg)
         importlib.reload(cfg)
     except (OSError, ValueError):
-        message = "arm.yaml is read-only."
+        message = "The settings file is read-only."
         if "ABCDE_CONFIG_FILE" in updates:
             errors["ABCDE_CONFIG_FILE"] = message
         if "GET_AUDIO_TITLE" in updates:
@@ -663,10 +663,10 @@ def server_info():
         drive.name = str(form_drive.name.data).strip()
         drive.drive_mode = str(form_drive.drive_mode.data).strip()
         db.session.commit()
-        flash(f"Updated Drive {drive.name} details", "success")
+        flash("Drive Updated", "success")
         return redirect_to_settings_tab()
     else:
-        flash("Error: Unable to update drive details", "error")
+        flash("Could not update the drive.", "danger")
         return redirect_to_settings_tab()
 
 
@@ -680,7 +680,10 @@ def system_drive_scan():
     """
     # Update to scan for changes to the ripper system
     new_count = drive_utils.drives_update()
-    flash(f"ARM found {new_count} new drives", "success")
+    if new_count:
+        flash(f"Found {new_count} New Drive{'' if new_count == 1 else 's'}", "success")
+    else:
+        flash("No New Drives Found", "info")
     return redirect_to_settings_tab()
 
 
@@ -710,10 +713,10 @@ def _drive_tray_action(drive_id, method):
         drive = SystemDrives.query.filter_by(drive_id=drive_id).one()
     except sqlalchemy.exc.NoResultFound as err:
         app.logger.error(f"Drive tray action encountered an error: {err}")
-        flash(f"Cannot find drive {drive_id} in database.", "error")
+        flash("Cannot find that drive.", "danger")
         return _drive_action_redirect()
     if (error := drive.eject(method=method)) is not None:
-        flash(error, "error")
+        flash(error, "danger")
     # Do not flash success: Home already shows Open/Close next to drive status.
     try:
         db.session.commit()
@@ -735,10 +738,11 @@ def drive_remove(remove_id):
         dev_path = drive.mount
         SystemDrives.query.filter_by(drive_id=remove_id).delete()
         db.session.commit()
-        flash(f"Removed drive [{dev_path}] from ARM", "success")
+        app.logger.info(f"Removed drive {dev_path}")
+        flash("Drive Removed", "success")
     except Exception as e:
         app.logger.error(f"Drive removal encountered an error: {e}")
-        flash("Drive unable to be removed, check logs for error", "error")
+        flash("Could not remove the drive. See the log.", "danger")
     return redirect_to_settings_tab()
 
 
@@ -772,12 +776,12 @@ def drive_manual(manual_id):
         if manual_process.returncode != 0:
             raise subprocess.CalledProcessError(manual_process.returncode, cmd, output=stdout, stderr=stderr)
 
-        message = f"Manually starting a job on Drive: '{drive.name}'"
+        message = f"Starting a Manual Rip on {drive.name}"
         status = "success"
         app.logger.debug(stdout)
 
     except (subprocess.CalledProcessError, OSError) as e:
-        message = f"Failed to start a job on Drive: '{drive.name}' See logs for info"
+        message = f"Could not start a manual rip on {drive.name}. See the log."
         status = "danger"
         app.logger.error(message)
         app.logger.error(f"error: {e}")
@@ -786,6 +790,25 @@ def drive_manual(manual_id):
 
     flash(message, status)
     return redirect_to_settings_tab()
+
+
+def notification_test_url(config):
+    """Link for the test notification.
+
+    Public UI URL already holds the protocol and port (for example
+    http://192.168.0.10:8080); use it as-is. A bare host name gets http://
+    and the UI Port.
+    """
+    base = str((config or {}).get("UI_BASE_URL") or "").strip()
+    if not base:
+        return ""
+    if "://" in base:
+        return base
+    port = str((config or {}).get("WEBSERVER_PORT") or "").strip()
+    if port and ":" not in base.split("/", 1)[0]:
+        host, sep, rest = base.partition("/")
+        return f"http://{host}:{port}{sep}{rest}"
+    return f"http://{base}"
 
 
 @route_settings.route('/testapprise', methods=['POST'])
@@ -797,11 +820,12 @@ def testapprise():
     Overview - Send a test notification to Apprise.
     """
     # Send a sample notification
-    message = "This is a notification by the ARM-Notification Test!"
-    if cfg.arm_config["UI_BASE_URL"] and cfg.arm_config["WEBSERVER_PORT"]:
-        message = message + f" Server URL: http://{cfg.arm_config['UI_BASE_URL']}:{cfg.arm_config['WEBSERVER_PORT']}"
-    ripper_utils.notify(None, "ARM notification", message)
-    flash("Test notification sent ", "success")
+    message = "This is a test notification from ARM."
+    url = notification_test_url(cfg.arm_config)
+    if url:
+        message += f" Open ARM: {url}"
+    ripper_utils.notify(None, "Test Notification", message)
+    flash("Test Notification Sent", "success")
     return redirect_to_settings_tab("notifications")
 
 
@@ -873,7 +897,7 @@ def rip_profile():
             flash("The form expired. Reload the page and try again.", "danger")
             return redirect(url_for("route_settings.rip_profile"))
         if read_only:
-            flash("arm.yaml is read-only, so the profile cannot be saved.", "danger")
+            flash("The settings file is read-only, so the Rip Profile cannot be saved.", "danger")
             return redirect(url_for("route_settings.rip_profile"))
         updates, errors = profile_utils.updates_from_form(
             request.form, cfg.arm_config, profile_utils.preset_names(preset_groups)
@@ -888,7 +912,7 @@ def rip_profile():
             or str(value) != setting_value_as_text(cfg.arm_config.get(key))
         }
         if not changed:
-            flash("No changes to save.", "info")
+            flash("No Changes to Save", "info")
             return redirect(url_for("route_settings.rip_profile"))
         try:
             comments = ui_utils.generate_comments()
@@ -896,11 +920,11 @@ def rip_profile():
             importlib.reload(cfg)
         except ValueError as err:
             app.logger.error(f"Refusing to write an invalid {cfg.arm_config_path}: {err}")
-            flash("The profile was not saved: the new arm.yaml did not validate.", "danger")
+            flash("The Rip Profile was not saved: the new settings did not pass the check.", "danger")
             return redirect(url_for("route_settings.rip_profile"))
         except OSError as err:
             app.logger.error(f"{cfg.arm_config_path} could not be written", exc_info=err)
-            flash("The profile was not saved: arm.yaml could not be written.", "danger")
+            flash("The Rip Profile was not saved: the settings file could not be written.", "danger")
             return redirect(url_for("route_settings.rip_profile"))
         app.logger.info(f"Rip Profile saved: {sorted(changed)}")
         try:
@@ -908,7 +932,7 @@ def rip_profile():
             app.logger.info(f"Wrote MakeMKV selection rule: {selection}")
         except OSError as sel_error:
             app.logger.error("Could not write MakeMKV app_DefaultSelectionString", exc_info=sel_error)
-        flash("Rip Profile saved. It applies to the next disc.", "success")
+        flash("Rip Profile Saved. It applies to the next disc.", "success")
         return redirect(url_for("route_settings.rip_profile"))
 
     profile = profile_utils.profile_from_config(cfg.arm_config)

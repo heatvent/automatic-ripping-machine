@@ -38,7 +38,7 @@ def _is_music_job(job):
 def _search_title(job):
     """Prefill Title Search, but not with ARM's unidentified placeholders."""
     title = str(getattr(job, "title", None) or "").strip()
-    if title.lower() in ("", "not identified", "none", "null", "title unknown"):
+    if title.lower() in ("", "not identified", "none", "null", "title unknown", "unknown title"):
         return ""
     return title
 
@@ -49,6 +49,87 @@ def _search_year(job):
     if year.lower() in ("", "none", "null"):
         return ""
     return year
+
+
+_DISC_LABELS = {
+    "dvd": "DVD",
+    "bluray": "Blu-ray",
+    "bluray4k": "4K Blu-ray",
+    "music": "Audio CD",
+    "data": "Data Disc",
+}
+_VIDEO_TYPE_LABELS = {"movie": "Movie", "series": "Series"}
+
+
+def _has_value(value):
+    return value is not None and str(value).strip().lower() not in ("", "none", "null", "n/a")
+
+
+def title_with_year(title, year=None):
+    """"Inception (2010)", "Inception" without a year, "Unknown Title" without a title."""
+    name = str(title).strip() if _has_value(title) else "Unknown Title"
+    if _has_value(year) and str(year).strip() != "0000":
+        return f"{name} ({str(year).strip()})"
+    return name
+
+
+def job_title(job):
+    """Display title of a job: the custom title if set, then the year."""
+    title = getattr(job, "title_manual", None)
+    if not _has_value(title):
+        title = getattr(job, "title", None)
+    return title_with_year(title, getattr(job, "year", None))
+
+
+def job_type_label(job):
+    """"Movie · Blu-ray", "Series · DVD", "Audio CD" or "Data Disc"."""
+    if _is_music_job(job):
+        return "Audio CD"
+    video = _VIDEO_TYPE_LABELS.get(str(getattr(job, "video_type", "") or "").lower(), "")
+    disc = _DISC_LABELS.get(str(getattr(job, "disctype", "") or "").lower(), "")
+    return " · ".join(part for part in (video, disc) if part)
+
+
+def format_size(num_bytes):
+    """GB with one decimal from 1 GB, else whole MB or KB; "—" when unknown."""
+    try:
+        value = float(num_bytes or 0)
+    except (TypeError, ValueError):
+        return "—"
+    if value <= 0:
+        return "—"
+    if value >= 1024 ** 3:
+        return f"{value / 1024 ** 3:,.1f} GB"
+    if value >= 1024 ** 2:
+        return f"{round(value / 1024 ** 2):,} MB"
+    return f"{max(1, round(value / 1024)):,} KB"
+
+
+def _technical_value(value, date_format):
+    """Technical Details cell: dates formatted, empty as "—", booleans as Yes/No."""
+    if value is None or str(value).strip() in ("", "None", "null"):
+        return "—"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if hasattr(value, "strftime"):
+        try:
+            return value.strftime(date_format)
+        except (TypeError, ValueError):
+            return str(value)
+    return str(value)
+
+
+def technical_rows(job, date_format):
+    """(name, value) rows for the Technical Details box on the job page."""
+    rows = []
+    for key in sorted(job.__dict__):
+        if key.startswith("_") or key in ("config", "tracks"):
+            continue
+        rows.append((key, _technical_value(getattr(job, key, None), date_format)))
+    if job.config is not None:
+        for key in ("RIPMETHOD", "MAINFEATURE", "MINLENGTH", "MAXLENGTH"):
+            rows.append((key, _technical_value(getattr(job.config, key, None), date_format)))
+    return rows
 
 
 def format_track_length(length, is_music=False):
@@ -134,8 +215,16 @@ def _album_facts(job, album):
                   if job.crc_id and len(str(job.crc_id)) == 36 else None),
         ])
     facts.append(_fact("Tracks", job.no_of_titles))
-    facts.append(_fact("Disc label", job.label))
+    facts.append(_fact("Disc Label", job.label))
     return [item for item in facts if item]
+
+
+def _kb_text_to_size(kb_text):
+    """get_info() gives sizes as "1,234.5" KB; show them like other sizes."""
+    try:
+        return format_size(float(str(kb_text).replace(",", "")) * 1024)
+    except (TypeError, ValueError):
+        return "—"
 
 
 def _other_log_files(jobs):
@@ -154,7 +243,8 @@ def _other_log_files(jobs):
                 if name
             }
             other_logs = [
-                entry for entry in ui_utils.get_info(log_path)
+                entry[:3] + [_kb_text_to_size(entry[3])] + entry[4:]
+                for entry in ui_utils.get_info(log_path)
                 if entry[0] not in job_logs
             ]
             other_logs.sort(key=lambda item: item[0].lower())
@@ -186,6 +276,7 @@ def view_jobs():
         pages=jobs,
         date_format=display_date_format(cfg.arm_config),
         other_logs=_other_log_files(jobs),
+        job_title=job_title,
     )
 
 
@@ -262,7 +353,13 @@ def jobdetail():
                 job_settings[key] = value
         profile_line = rip_profile_utils.profile_summary(rip_profile_utils.profile_from_config(job_settings))
 
+    date_format = display_date_format(cfg.arm_config)
     return render_template('jobdetail.html',
+                           heading=title_with_year(job.title, job.year),
+                           type_label=job_type_label(job),
+                           drive_name=json_api.drive_display_name(job.devpath, job.job_id),
+                           format_size=format_size,
+                           technical_rows=technical_rows(job, date_format),
                            profile_line=profile_line,
                            jobs=job,
                            tracks=tracks,
@@ -273,7 +370,7 @@ def jobdetail():
                            format_track_length=format_track_length,
                            manual_edit=manual_edit,
                            form=track_form,
-                           date_format=display_date_format(cfg.arm_config))
+                           date_format=date_format)
 
 
 @route_jobs.route('/jobdetailload', methods=['POST'])
@@ -308,7 +405,7 @@ def jobdetail_load():
         job.manual_start = True
         db.session.commit()
         app.logger.debug(f"Setting [{job.job_id}] to [{job.manual_start}], lets get ripping")
-        flash("Tracks was updated", "success")
+        flash("Titles Updated", "success")
 
     return redirect(url_for('route_jobs.jobdetail', job_id=job_id))
 
@@ -324,7 +421,7 @@ def title_search():
     submitted = bool(request.args.get("save") or request.args.get("title"))
     form = TitleSearchForm(request.args) if submitted else TitleSearchForm()
     if submitted and form.validate():
-        flash(f'Search for {request.args.get("title")}, year={request.args.get("year")}', 'success')
+        flash(f'Results for {title_with_year(request.args.get("title"), request.args.get("year"))}', 'success')
         return redirect(url_for('route_jobs.list_titles', title=request.args.get("title"),
                                 year=request.args.get("year"), job_id=job_id))
     return render_template('titlesearch.html', title='Update Title', form=form, job=job,
@@ -366,7 +463,7 @@ def customtitle():
                 'year': raw_year,
             }
             ui_utils.database_updater(args, job)
-            flash(f'Custom title changed. Title={job.title}, Year={job.year}.', "success")
+            flash(f'Title Set to {title_with_year(job.title, job.year)}', "success")
             return redirect(url_for('home'))
     return render_template('customTitle.html', title='Change Title', form=form, job=job,
                            is_music=_is_music_job(job), search_title=_search_title(job),
@@ -387,7 +484,7 @@ def gettitle():
     job_id = request.args.get('job_id').strip() if request.args.get('job_id') else None
     if imdb_id == "" or imdb_id is None:
         app.logger.debug("gettitle - no imdb supplied")
-        flash("No imdb supplied", "danger")
+        flash("No Movie Selected", "danger")
         raise ValidationError("No imdb supplied")
     if job_id == "" or job_id is None:
         app.logger.debug("gettitle - no job supplied")
@@ -460,7 +557,7 @@ def updatetitle():
             db.session.rollback()
             applied_title = ""
         if applied_title:
-            flash(f'Title: {old_title} ({old_year}) was updated to {applied_title}', "success")
+            flash(f'Title Changed From {title_with_year(old_title, old_year)} to {applied_title}', "success")
             return redirect("/")
     job.title = job.title_manual = new_title
     job.year = job.year_manual = new_year
@@ -483,8 +580,8 @@ def updatetitle():
 
     job.hasnicetitle = True
     db.session.commit()
-    flash(f'Title: {old_title} ({old_year}) was updated to '
-          f'{new_title} ({new_year})', "success")
+    flash(f'Title Changed From {title_with_year(old_title, old_year)} to '
+          f'{title_with_year(new_title, new_year)}', "success")
     return redirect("/")
 
 
@@ -524,7 +621,7 @@ def list_titles():
         )
         if not (search_results.get("Search") or []) and year:
             app.logger.debug("No MusicBrainz results with year. Trying without year")
-            flash(f"No search results found for {title} ({year}). Trying without year.", 'danger')
+            flash(f"No results for {title_with_year(title, year)}. Trying without the year.", 'danger')
             search_results = music_brainz.search_releases_for_ui(
                 title, "", getattr(job, "arm_version", None) or "unknown"
             )
@@ -533,12 +630,13 @@ def list_titles():
         if search_results is None or 'Error' in search_results or (
                 'Search' in search_results and len(search_results['Search']) < 1):
             app.logger.debug("No results found. Trying without year")
-            flash(f"No search results found for {title} ({year}). Trying without year.", 'danger')
+            if year:
+                flash(f"No results for {title_with_year(title, year)}. Trying without the year.", 'danger')
             search_results = ui_utils.metadata_selector("search", title, "")
 
     if search_results is None or 'Error' in search_results or (
             'Search' in search_results and len(search_results['Search']) < 1):
-        flash(f"No search results found for {title}", 'danger')
+        flash(f"No results for {title or 'that search'}.", 'danger')
     return render_template('list_titles.html', results=search_results or {"Search": []}, job_id=job_id,
                            form=form, title=title, year=year, is_music=_is_music_job(job))
 

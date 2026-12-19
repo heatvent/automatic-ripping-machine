@@ -1,14 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Error{% endblock %}
+{% block title %}{% if (code|default(0))|int == 404 %}Page Not Found{% else %}Something Went Wrong{% endif %}{% endblock %}
 
 {% block nav %}{{ super() }}{% endblock %}
 
 {% block content %}
-    <div class="jumbotron">
-        <pre>{% include "simple_error.html" %}</pre>
-        <p>{{ error }}</p>
-    </div>
-
-
-
+<div class="container">
+    {% include "simple_error.html" %}
+</div>
 {% endblock %}

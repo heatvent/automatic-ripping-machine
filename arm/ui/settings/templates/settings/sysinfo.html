@@ -25,10 +25,10 @@
                         <li class="list-group-item">
                             {% if serverutil.cpu_temp is not none %}
                                 <section class="{{ ' bg-danger text-white' if serverutil.cpu_temp > 70 }}">CPU
-                                    Temp: {{ serverutil.cpu_temp }}&#176;C
+                                    Temperature: {{ serverutil.cpu_temp }}&#176;C
                                 </section>
                             {% else %}
-                                <section> Temp: not reported</section>
+                                <section>Temperature: Not Reported</section>
                             {% endif %}
                         </li>
                         <li class="list-group-item">
@@ -79,7 +79,7 @@
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item">
                             {% if serverutil.storage_raw_free != 0 %}
-                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Raw: </h6>
+                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Raw Rip Folder: </h6>
                                 <div class="progress">
                                     <div class="progress-bar{{ ' bg-danger' if serverutil.storage_raw_percent > 80 }}"
                                          role="progressbar"
@@ -91,13 +91,13 @@
                                 </div>
                                 <br> Free Space: {{ serverutil.storage_raw_free }} GB
                             {% else %}
-                                Raw: Unable to get data on path
+                                Raw Rip Folder: Not Available
                             {% endif %}
                             <br>Path: {{ raw_path }}
                         </li>
                         <li class="list-group-item">
                             {% if serverutil.storage_transcode_free != 0 %}
-                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Transcode: </h6>
+                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Transcode Folder: </h6>
                                 <div class="progress">
                                     <div class="progress-bar{{ ' bg-danger' if serverutil.storage_transcode_percent > 80 }}"
                                          role="progressbar"
@@ -109,13 +109,13 @@
                                 </div>
                                 <br> Free Space: {{ serverutil.storage_transcode_free }} GB
                             {% else %}
-                                Transcode: Unable to get data on path
+                                Transcode Folder: Not Available
                             {% endif %}
                             <br>Path: {{ arm_path }}
                         </li>
                         <li class="list-group-item">
                             {% if serverutil.storage_completed_free != 0 %}
-                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Completed: </h6>
+                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Completed Folder: </h6>
                                 <div class="progress">
                                     <div class="progress-bar{{ ' bg-danger' if serverutil.storage_completed_percent > 80 }}"
                                          role="progressbar"
@@ -127,7 +127,7 @@
                                 </div>
                                 <br> Free Space: {{ serverutil.storage_completed_free }} GB
                             {% else %}
-                                Completed: Unable to get data on path
+                                Completed Folder: Not Available
                             {% endif %}
                             <br>Path: {{ media_path }}
                         </li>
@@ -138,9 +138,9 @@
                                     <span class="path-health-dot{% if row.ok %} is-ok{% else %} is-bad{% endif %}"></span>
                                     <strong>{{ row.label }}</strong>
                                     {% if row.ok %}
-                                        writable{% if row.free_gb is not none %} · {{ row.free_gb }} GB free{% endif %}
+                                        Writable{% if row.free_gb is not none %} · {{ row.free_gb }} GB Free{% endif %}
                                     {% else %}
-                                        {{ row.error or "not writable" }}
+                                        {{ row.error or "Not Writable" }}
                                     {% endif %}
                                 </div>
                             {% endfor %}
@@ -160,7 +160,7 @@
                     <ul class="list-group list-group-flush">
                         {% if stats['hw_support'].get('skipped') %}
                         <li class="list-group-item text-center">
-                            Probe skipped because SKIP_TRANSCODE is true.
+                            Not checked because Skip Transcoding is on.
                         </li>
                         {% else %}
                         <!-- INTEL -->
@@ -170,29 +170,29 @@
                         {% else %}
                             {{ status_badge('no') }}
                             <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target=”_blank”>
+                               target="_blank" rel="noopener">
                                 {{ info_icon(title="Get help from the wiki") }}</a>
                         {% endif %}
                         </li>
                         <!-- NVIDIA -->
                         <li class="list-group-item text-center">
-                            Nvidia NVENC:{% if stats['hw_support']['nvidia'] %}
+                            Nvidia NVENC: {% if stats['hw_support']['nvidia'] %}
                             {{ status_badge('yes') }}
                         {% else %}
                             {{ status_badge('no') }}
                             <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target=”_blank”>
+                               target="_blank" rel="noopener">
                                 {{ info_icon(title="Get help from the wiki") }}</a>
                         {% endif %}
                         </li>
                         <!-- AMD -->
                         <li class="list-group-item text-center">
-                            AMD VCN:{% if stats['hw_support']['amd'] %}
+                            AMD VCN: {% if stats['hw_support']['amd'] %}
                             {{ status_badge('yes') }}
                         {% else %}
                             {{ status_badge('no') }}
                             <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target=”_blank”>
+                               target="_blank" rel="noopener">
                                 {{ info_icon(title="Get help from the wiki") }}</a>
                         {% endif %}
                         </li>

@@ -9,9 +9,9 @@ ABCDE_FIELDS = (
         "group": "jobs",
         "group_title": "CD Jobs",
         "help": (
-            "Fallback lookup abcde uses only when ARM did not already identify the disc.\n"
-            "When MusicBrainz has named the job, ARM passes artist, album, and tracks to abcde "
-            "so file names match the Home card even if musicbrainz.org is busy.\n"
+            "Used only when ARM did not already identify the CD.\n"
+            "When MusicBrainz has named the job, ARM hands the artist, album, and track names "
+            "to the CD ripper so the file names match Home even if MusicBrainz is busy.\n"
             "MusicBrainz (default), CDDB, or CD-Text."
         ),
         "kind": "enum",
@@ -29,7 +29,7 @@ ABCDE_FIELDS = (
         "help": (
             "Encoded audio format written for each rip.\n"
             "FLAC is lossless. MP3 is smaller. FLAC + MP3 writes both.\n"
-            "Other comma-separated combos already in abcde.conf stay selectable."
+            "Other comma-separated combinations already in the CD ripper config stay selectable."
         ),
         "kind": "enum",
         "choices": (
@@ -62,7 +62,7 @@ ABCDE_FIELDS = (
         "help": (
             "Folder and file name pattern for normal albums.\n"
             "Placeholders: ${ARTISTFILE}, ${ALBUMFILE}, ${TRACKNUM}, and ${TRACKFILE}.\n"
-            "Keep this value in single quotes in abcde.conf."
+            "Keep this value in single quotes."
         ),
         "kind": "text",
     },
@@ -97,8 +97,8 @@ ABCDE_FIELDS = (
         "help": (
             "Ask questions on the console while ripping.\n"
             "Options: Yes or No.\n"
-            "No (recommended for ARM) rips without prompts. ARM also passes abcde -N, "
-            "so unattended jobs will not wait for a keyboard even if this is Yes."
+            "No (recommended for ARM) rips without prompts. ARM also runs the CD ripper "
+            "in unattended mode, so jobs never wait for a keyboard even if this is Yes."
         ),
         "kind": "yn",
     },
@@ -110,7 +110,7 @@ ABCDE_FIELDS = (
         "help": (
             "Eject the CD after tracks have been read.\n"
             "Options: Yes or No.\n"
-            "ARM also has Eject When Finished on the Ripper tab; you usually only need one of these."
+            "ARM also has Eject When Finished on the Movie Ripper tab; you usually only need one of these."
         ),
         "kind": "yn",
     },
@@ -145,9 +145,9 @@ ABCDE_FIELDS = (
         "group": "ripping",
         "group_title": "Ripping",
         "help": (
-            "Comma-separated abcde actions run for each CD.\n"
+            "Comma-separated CD ripper (abcde) steps run for each CD.\n"
             "Typical set: musicbrainz,read,encode,tag,move,clean,playlist,getalbumart,embedalbumart.\n"
-            "Change this only if you know which abcde steps you want to skip or add."
+            "Change this only if you know which steps you want to skip or add."
         ),
         "kind": "text",
     },

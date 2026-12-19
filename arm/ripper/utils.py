@@ -30,12 +30,72 @@ from arm.models.system_drives import SystemDrives
 from arm.ripper import apprise_bulk
 from arm.title_format import clean_for_filename
 
-NOTIFY_TITLE = "ARM notification"
+NOTIFY_TITLE = "ARM"
 DTITLE_SEP = " / "
+
+DISC_TYPE_NAMES = {
+    "bluray": "Blu-ray",
+    "dvd": "DVD",
+    "music": "Audio CD",
+    "data": "Data Disc",
+}
 
 
 class RipperException(Exception):
     pass
+
+
+def notified_exception(message):
+    """RipperException for a failure the user was already told about.
+
+    main.py skips its generic "Rip Failed" notification for these, so the
+    user gets one clear message instead of two.
+    """
+    error = RipperException(message)
+    error.user_notified = True
+    return error
+
+
+def disc_type_name(disctype):
+    """Plain disc type for notifications ("Blu-ray", "DVD", "Audio CD", "Data Disc")."""
+    return DISC_TYPE_NAMES.get(str(disctype or "").lower(), "Disc")
+
+
+def _valid_year(year):
+    text = str(year or "").strip()
+    return text if len(text) == 4 and text.isdigit() and text != "0000" else ""
+
+
+def notify_name(job):
+    """How a job is named in notifications: "Title (Year)", album name or disc label.
+
+    Never shows "None" or a made-up placeholder.
+    """
+    if job is None:
+        return "this disc"
+    disctype = str(getattr(job, "disctype", "") or "").lower()
+    title = " ".join(str(getattr(job, "title", None) or "").split())
+    label = " ".join(str(getattr(job, "label", None) or "").split())
+    if title.lower() == "none":
+        title = ""
+    if label.lower() == "none":
+        label = ""
+    if disctype == "music":
+        placeholder = not title
+        if title:
+            try:
+                from arm.ripper.music_brainz import is_placeholder_title
+                placeholder = is_placeholder_title(title)
+            except Exception:  # noqa: BLE001 - naming must never break a notification
+                placeholder = title.lower() == "not identified"
+        return "Unknown Album" if placeholder else title
+    if disctype == "data":
+        return label or "Data Disc"
+    name = title or label
+    if not name:
+        return "Unknown Disc"
+    year = _valid_year(getattr(job, "year", None))
+    return f"{name} ({year})" if year else name
 
 
 def format_job_errors(errors):
@@ -133,14 +193,17 @@ def notify_entry(job):
             display_address = (f"http://{check_ip()}:{job.config.WEBSERVER_PORT}")
         else:
             display_address = str(cfg.arm_config["UI_BASE_URL"])
-        # Send the notifications
-        notify(job, NOTIFY_TITLE,
-               f"Found disc: {job.title}. Disc type is {job.disctype}. Main Feature is {job.config.MAINFEATURE}."
-               f"Edit entry here: {display_address}/jobdetail?job_id={job.job_id}")
+        display_address = display_address.rstrip("/")
+        scope = "Main Movie Only" if getattr(job.config, "MAINFEATURE", False) else "All Titles"
+        notify(job, "Disc Found",
+               f"{notify_name(job)} · {disc_type_name(job.disctype)} · {scope}\n"
+               f"Edit: {display_address}/jobdetail?job_id={job.job_id}")
     elif job.disctype == "music":
-        notify(job, NOTIFY_TITLE, f"Found music CD: {job.label}. Ripping all tracks.")
+        notify(job, "Disc Found", f"{notify_name(job)} · Audio CD\nRipping all tracks.")
     elif job.disctype == "data":
-        notify(job, NOTIFY_TITLE, "Found data disc.  Copying data.")
+        label = " ".join(str(job.label or "").split())
+        heading = f"{label} · Data Disc" if label and label.lower() != "none" else "Data Disc"
+        notify(job, "Disc Found", f"{heading}\nCopying the files.")
     else:
         raise RipperException("Could not determine disc type")
 
@@ -1762,10 +1825,10 @@ def check_for_dupe_folder(have_dupes, hb_out_path, job):
         else:
             # We aren't allowed to rip dupes, notify and exit
             logging.info("Duplicate rips are disabled.")
-            notify(job, NOTIFY_TITLE, f"ARM Detected a duplicate disc. For {job.title}. "
-                                      f"Duplicate rips are disabled. "
-                                      f"You can re-enable them from your config file. ")
-            raise RipperException("Duplicate rips are disabled")
+            notify(job, "Already Ripped",
+                   f"{notify_name(job)} was ripped before. "
+                   "Turn on Allow Duplicate Rips in Settings to rip it again.")
+            raise notified_exception("Duplicate rips are disabled")
     logging.info(f"Final Output directory \"{hb_out_path}\"")
     return hb_out_path
 

@@ -5,7 +5,7 @@
             {% for group_id, group_title, group_keys in notify_setting_groups %}
             <a href="#notify-{{ group_id }}">{{ group_title }}</a>
             {% endfor %}
-            <a href="#apprise-config">Apprise Tokens</a>
+            <a href="#apprise-config">Service Tokens</a>
         </nav>
         {{ yaml_settings_form('notifySettings', notify_setting_groups, 'Save Notification Settings', ripper_read_only, 'notify', false) }}
         {% include 'settings/apprise.html' %}

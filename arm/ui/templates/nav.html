@@ -19,9 +19,9 @@
             {% if current_user.is_authenticated %}
                 <a id="navprofile" data-nav="profile" class="sidebar-user" href="profile">{{ current_user.email|title }}</a>
             {% elif config.LOGIN_DISABLED %}
-                <div class="sidebar-user">Login Disabled</div>
+                <div class="sidebar-user">Sign-In Disabled</div>
             {% else %}
-                <a class="sidebar-user" href="login">Not Signed In</a>
+                <a class="sidebar-user" href="login">Sign In</a>
             {% endif %}
             <div class="app-version">v{{ arm_version|default('unknown') }}</div>
         </div>

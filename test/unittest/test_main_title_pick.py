@@ -153,8 +153,8 @@ class TestAskDecision(unittest.TestCase):
         candidates = version_candidates(tracks, 148, 600, 99999)
         body = format_version_choice(candidates, tracks[1], 148, 600, "http://arm/jobdetail?job_id=7")
         self.assertIn("Title 0: 3:10:22, 37.0 GB, 15 chapters", body)
-        self.assertIn("Title 1: 2:28:07, 32.5 GB, 15 chapters (matches official runtime, suggested)", body)
-        self.assertIn("10 min", body)
+        self.assertIn("Title 1: 2:28:07, 32.5 GB, 15 chapters (Suggested · Matches Official Runtime)", body)
+        self.assertIn("10 minutes", body)
         self.assertIn("jobdetail?job_id=7", body)
 
 

@@ -14,7 +14,7 @@ import datetime
 import psutil
 from sqlalchemy import or_
 from flask import request
-from time import time, strftime, gmtime, sleep
+from time import time, sleep
 
 from arm.config.makemkv_select import (
     choose_main_feature_track,
@@ -182,6 +182,10 @@ def get_x_jobs(job_status):
                 text = "" if value in (None, "None", "null") else str(value)
                 job_results[i][str(key)] = text
         job_results[i]["tool_status"] = job_workflow_status(j)
+        job_results[i]["stage"] = display_stage(job_results[i].get("stage"))
+        if str(job_results[i].get("eta") or "").lower() == "unknown":
+            job_results[i]["eta"] = ""
+        job_results[i]["drive_name"] = drive_display_name(j.devpath, j.job_id)
         if j.start_time:
             job_results[i]["start_display"] = format_job_start(j.start_time)
         if not job_results[i].get("poster_url"):
@@ -217,6 +221,89 @@ def format_job_start(start_time):
         return start_time.strftime(pattern)
     except (TypeError, ValueError):
         return str(start_time)
+
+
+def clock_time(moment):
+    """Time of day only, following Settings → Clock Format (12-hour or 24-hour)."""
+    pattern = display_date_format(cfg.arm_config)
+    if "%I" in pattern:
+        return moment.strftime("%I:%M %p").lstrip("0")
+    return moment.strftime("%H:%M")
+
+
+def eta_text(seconds):
+    """Time left as "12:30 Left" or "1:02:03 Left"; "" when unknown."""
+    if seconds is None:
+        return ""
+    try:
+        return f"{_format_eta_hms(seconds)} Left"
+    except (TypeError, ValueError, OverflowError):
+        return ""
+
+
+_HB_ETA_RE = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
+
+
+def handbrake_eta_seconds(text):
+    """Seconds from HandBrake's "00h12m30s" ETA, or None."""
+    match = _HB_ETA_RE.match(str(text or "").strip())
+    if not match or not any(match.groups()):
+        return None
+    hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
+# MakeMKV progress captions (PRGC) in plain words. Anything not listed is left out.
+_MAKEMKV_STEPS = (
+    ("saving", "Saving"),
+    ("analyz", "Analyzing"),
+    ("scanning", "Reading Disc"),
+    ("opening", "Reading Disc"),
+    ("processing", "Reading Disc"),
+    ("reading", "Reading Disc"),
+    ("decrypt", "Decrypting"),
+)
+
+
+def makemkv_step_label(message):
+    """Plain step name for a MakeMKV progress caption, or ""."""
+    text = str(message or "").lower()
+    for needle, label in _MAKEMKV_STEPS:
+        if needle in text:
+            return label
+    return ""
+
+
+def display_stage(stage):
+    """Stage text for Home; the ripper's internal stage id (all digits) is hidden."""
+    text = "" if stage in (None, "None", "null") else str(stage).strip()
+    if text.isdigit() or text.lower() == "unknown":
+        return ""
+    return text
+
+
+def drive_display_name(devpath, job_id=None):
+    """The drive's name from Settings → Drives, else "Drive N"; "" if not found."""
+    if not devpath and job_id is None:
+        return ""
+    try:
+        from arm.models.system_drives import SystemDrives
+        drives = SystemDrives.query.order_by(SystemDrives.drive_id).all()
+    except Exception as err:  # noqa: BLE001
+        app.logger.debug("Drive lookup failed: %s", err)
+        return ""
+    match = None
+    for index, drive in enumerate(drives, start=1):
+        if devpath and drive.mount == devpath:
+            match = (index, drive)
+            break
+        if job_id is not None and match is None and drive.job_id_current == job_id:
+            match = (index, drive)
+    if match is None:
+        return ""
+    index, drive = match
+    name = str(drive.name or "").strip() or str(drive.description or "").strip()
+    return name or f"Drive {index}"
 
 
 def process_logfile(logfile, job, job_results):
@@ -308,13 +395,13 @@ def process_makemkv_logfile(job, job_results):
                              f"Projected time: {total_time}, "
                              f"Time remaining: {time_remaining}"
                              )
-            job.eta = strftime("%Hh%Mm%Ss", gmtime(time_remaining))
+            job.eta = eta_text(time_remaining)
         else:
-            job.eta = "Unknown"
+            job.eta = ""
     else:
         app.logger.debug(f"Job [{job.job_id}] MakeMKV status not defined - setting progress to 0%")
         job.progress = job.progress_round = job_results['progress'] = 0
-        job.eta = "Unknown"
+        job.eta = ""
 
     if job_stage_index is not None:
         try:
@@ -332,11 +419,15 @@ def process_makemkv_logfile(job, job_results):
                             f"{job_stage_index.group(1)}"
                             )
             app.logger.debug(f"job_stage_index: {job_stage_index}")
-            current_index = f"Track {job_batch_info.group(2)}/{job_batch_info.group(3)}\n{job_stage_index.group(3)}"
+            step = makemkv_step_label(job_stage_index.group(3))
+            current_index = f"Title {job_batch_info.group(2)} of {job_batch_info.group(3)}"
+            if step:
+                current_index += f"\n{step}"
             job.stage = job_results['stage'] = current_index
             db.session.commit()
-        except Exception as error:
-            job.stage = f"Unknown -  {error}"
+        except Exception as error:  # noqa: BLE001
+            app.logger.debug("Job %s: rip stage not readable yet: %s", job.job_id, error)
+            job.stage = "Working…"
 
     return job_results
 
@@ -373,22 +464,22 @@ def process_handbrake_logfile(logfile, job, job_results):
     # Check ARM can read the Handbrake library and get a status
     if job_status is not None:
         app.logger.debug(job_status.group())
-        job.stage = job_status.group(1)
+        job.stage = "Transcoding"
         job.progress = job_status.group(2)
         job.cur_fps = job_status.group(3)
         job.avg_fps = job_status.group(4)
-        job.eta = job_status.group(5)
+        job.eta = eta_text(handbrake_eta_seconds(job_status.group(5)))
         job.progress_round = int(float(job.progress))
     elif ffmpeg_job_status is not None:
         job.stage = "Transcoding"
         job.progress = ffmpeg_job_status.group(1)
-        job.eta = "Unknown"
+        job.eta = ""
         job.progress_round = int(float(job.progress))
     else:
         app.logger.debug(f"Job [{job.job_id}] handbrake/ffmpeg status not defined - setting progress to 0%")
-        job.stage = "Unknown"
+        job.stage = ""
         job.progress = job.progress_round = 0
-        job.eta = "Unknown"
+        job.eta = ""
 
     job_results['stage'] = job.stage
     job_results['progress'] = job.progress
@@ -400,10 +491,12 @@ def process_handbrake_logfile(logfile, job, job_results):
     if job_status_index:
         try:
             current_index = int(job_status_index.group(1))
-            job.stage = job_results['stage'] = f"{job.stage} - {current_index}/{job.no_of_titles}"
-        except Exception as error:
-            app.logger.debug(f"Problem finding the current track {error}")
-            job.stage = f"{job.stage} - %0%/%0%"
+            total = int(job_status_index.group(2) or 0)
+            job.stage = job_results['stage'] = (
+                f"Title {current_index} of {total}" if total else f"Title {current_index}"
+            )
+        except Exception as error:  # noqa: BLE001
+            app.logger.debug(f"Problem finding the current title {error}")
     else:
         app.logger.debug("Cant find index")
 
@@ -464,21 +557,21 @@ def process_audio_logfile(logfile, job, job_results):
         if total and not job.no_of_titles:
             job.no_of_titles = total
         if finished and total:
-            job.stage = f"Track {total}/{total}"
+            job.stage = f"Track {total} of {total}"
             job.progress = 100
-            job.eta = "0:00:00"
+            job.eta = ""
         elif current and total:
-            job.stage = f"Track {current}/{total}"
+            job.stage = f"Track {current} of {total}"
             job.progress = round(percentage(current, total))
             job.eta = calc_process_time(job.start_time, current, total)
         elif current:
             job.stage = f"Track {current}"
             job.progress = 0
-            job.eta = "Unknown"
+            job.eta = ""
         else:
             job.stage = "Starting"
             job.progress = 0
-            job.eta = "Unknown"
+            job.eta = ""
         job.progress_round = int(job.progress or 0)
         job_results["stage"] = job.stage
         job_results["progress"] = job.progress
@@ -487,42 +580,46 @@ def process_audio_logfile(logfile, job, job_results):
     except Exception as error:  # noqa: BLE001
         app.logger.debug("Error processing abcde logfile. Error dump"
                          f"-  {error}", exc_info=True)
-        job.stage = "Unknown"
-        job.eta = "Unknown"
+        job.stage = ""
+        job.eta = ""
         job.progress = job.progress_round = 0
     return job_results
 
 
 def _format_eta_hms(seconds):
+    """h:mm:ss, or m:ss under an hour (same style as Duration)."""
     seconds = max(0, int(seconds))
     hours, rem = divmod(seconds, 3600)
     minutes, secs = divmod(rem, 60)
     if hours:
-        return f"{hours}h{minutes:02d}m{secs:02d}s"
-    return f"{minutes}m{secs:02d}s"
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
 
 
 def calc_process_time(starttime, cur_iter, max_iter):
-    """Rough ETA from how far through a known track count we are."""
+    """Rough time left from how far through a known track count we are.
+
+    "12:30 Left (Done at 3:45 PM)", or "" when it can't be worked out.
+    """
     try:
         current = int(cur_iter)
         total = int(max_iter)
         if current <= 0 or total <= 0 or starttime is None:
-            return "Unknown"
+            return ""
         if current > total:
             current = total
         elapsed = (datetime.datetime.now() - starttime).total_seconds()
         if elapsed < 0:
-            return "Unknown"
+            return ""
         estimated_total = (elapsed / current) * total
         remaining = estimated_total - elapsed
         if remaining < 0:
             remaining = 0
         finish = datetime.datetime.now() + datetime.timedelta(seconds=int(remaining))
-        return f"{_format_eta_hms(remaining)} ({finish.strftime('%H:%M:%S')})"
+        return f"{eta_text(remaining)} (Done at {clock_time(finish)})"
     except (TypeError, ValueError, OverflowError, OSError):
         app.logger.debug("Failed to calculate audio ETA", exc_info=True)
-        return "Unknown"
+        return ""
 
 
 def read_log_line(log_file: os.PathLike):
@@ -582,6 +679,9 @@ def search(search_query):
             if key != "config":
                 text = "" if value in (None, "None", "null") else str(value)
                 search_results[i][str(key)] = text
+        search_results[i]["tool_status"] = job_workflow_status(job)
+        if job.start_time:
+            search_results[i]["start_display"] = format_job_start(job.start_time)
         i += 1
     return {'success': True, 'mode': 'search', 'results': search_results}
 
@@ -630,7 +730,7 @@ def delete_job(job_id, mode):
                     app.logger.debug(f"Admin requesting delete job {job_id} from database!")
                 except ValueError:
                     app.logger.debug("Admin is requesting to delete a job but didnt provide a valid job ID")
-                    return {'success': False, 'job': 'invalid', 'mode': mode, 'error': 'Not a valid job'}
+                    return {'success': False, 'job': 'invalid', 'mode': mode, 'error': 'This job no longer exists.'}
                 else:
                     app.logger.debug("No errors: job_id=" + str(post_value))
                     drive_utils.job_cleanup(job_id)
@@ -645,7 +745,7 @@ def delete_job(job_id, mode):
     except Exception as err:
         db.session.rollback()
         app.logger.error(f"Error:db-1 {err}")
-        json_return = {'success': False}
+        json_return = {'success': False, 'error': "The database couldn't be updated."}
 
     return json_return
 
@@ -686,7 +786,9 @@ def generate_log(logpath, job_id):
             app.logger.debug("Cant read logfile. Possibly encoding issue")
             return {'success': False, 'job': job_id, 'log': 'Cant read logfile'}
     html_escaped_log = html.escape(read_log)
-    title_year = str(job.title) + " (" + str(job.year) + ") - file: " + str(job.logfile)
+    title = job.title if job.title not in (None, "", "None") else "Unknown Title"
+    year = f" ({job.year})" if job.year not in (None, "", "None", "0000") else ""
+    title_year = f"{title}{year}"
     return {'success': True, 'job': job_id, 'mode': 'logfile', 'log': html_escaped_log,
             'escaped': True, 'job_title': title_year}
 
@@ -760,7 +862,7 @@ def abandon_job(job_id):
         return json_return
     finished = {state.value for state in JOB_STATUS_FINISHED}
     if job.status in finished:
-        json_return["Error"] = "Job has already finished"
+        json_return["Error"] = "This job has already finished."
         return json_return
     verified, reason = verify_job_process(job)
     job.status = JobState.FAILURE.value
@@ -769,10 +871,10 @@ def abandon_job(job_id):
             terminate_process(job.pid)
         except Exception as err:
             db.session.rollback()
-            json_return["Error"] = str(err)
+            json_return["Error"] = "The rip couldn't be stopped."
             json_return['success'] = False
-            app.logger.debug("Job ERROR: %s couldn't be abandoned. Reverting db changes - %s",
-                             job.pid, json_return["Error"])
+            app.logger.warning("Job ERROR: %s couldn't be abandoned. Reverting db changes - %s",
+                               job.pid, err)
             return json_return
         from arm.ripper.utils import stop_stray_abcde
         stop_stray_abcde(job.devpath)

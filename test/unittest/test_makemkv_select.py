@@ -128,7 +128,7 @@ class TestPlaylistDetection(unittest.TestCase):
         self.assertIn("5 titles", message)
         self.assertIn("2:21:00", message)
         self.assertIn("0, 1, 2, 3, 4", message)
-        self.assertIn("Main Feature Only is on", message)
+        self.assertIn("Main Movie Only is on", message)
         self.assertIn("most chapters, then largest, then longest", message)
 
     def test_format_hms(self):

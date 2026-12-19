@@ -25,6 +25,7 @@ from arm.config.makemkv_select import (
     choose_main_feature_track,
     find_similar_movie_titles,
     format_hms,
+    format_playlist_error,
     format_playlist_warning,
     format_version_choice,
     main_title_ask_seconds,
@@ -724,11 +725,10 @@ def makemkv_mkv(job, rawpath):
             process_single_tracks(job, rawpath, mode)
         else:
             # Notify User: no action was taken
-            title = "ARM is Sad - Job Abandoned"
-            message = "You left me alone in the cold and dark, I forgot who I was. Your job has been abandoned."
-            notify(job, title, message)
+            notify(job, "Rip Cancelled",
+                   f"No titles were picked for {utils.notify_name(job)} in time, so the rip was cancelled.")
 
-            raise utils.RipperException("Manual mode: Timed out waiting for user input")
+            raise utils.notified_exception("Manual mode: Timed out waiting for user input")
 
     # if no maximum length, process the whole disc in one command
     elif int(job.config.MAXLENGTH) > 99998:
@@ -1162,10 +1162,11 @@ def warn_obfuscated_playlists(job):
     mainfeature = bool(getattr(job.config, "MAINFEATURE", False))
     message = format_playlist_warning(similar, mainfeature=mainfeature)
     logging.warning(message)
+    short = format_playlist_error(similar)
     existing = job.errors or ""
-    combined = f"{existing}\n{message}".strip() if existing else message
+    combined = f"{existing}\n{short}".strip() if existing else short
     utils.database_updater({"errors": combined}, job)
-    notify(job, "Possible playlist obfuscation", message)
+    # No notification here: wait_for_playlist_choice always follows and sends "Pick a Title".
     return similar
 
 
@@ -1209,11 +1210,13 @@ def wait_for_playlist_choice(job, similar_tracks):
         "status": JobState.PLAYLIST_WAIT.value,
         "manual_start": False,
     }, job)
+    minutes = max(1, PLAYLIST_WAIT_SECONDS // 60)
     notify(
         job,
-        "Pick a playlist title",
-        "This Blu-ray repeats the movie playlist. Choose a title on Home, "
-        "or ARM will use the suggested title in five minutes.",
+        "Pick a Title",
+        f"{utils.notify_name(job)} repeats the movie on {len(similar_tracks)} titles. "
+        f"Pick one on the Home page, or ARM uses the suggested one in "
+        f"{minutes} minute{'s' if minutes != 1 else ''}.",
     )
     logging.info(
         "Waiting up to %ss for playlist selection on job %s (suggested title %s)",
@@ -1350,7 +1353,7 @@ def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait
         "manual_start": False,
     }, job)
     body = format_version_choice(candidates, suggested, runtime, wait_seconds, job_detail_url(job))
-    notify(job, "Pick the movie version", body)
+    notify(job, "Pick a Title", f"{utils.notify_name(job)}\n{body}")
     logging.info(
         f"Main title: {len(candidates)} versions differ by more than 4 minutes; waiting up to "
         f"{wait_seconds}s for a pick (suggested title {suggested.track_number}: {reason})"
@@ -1594,19 +1597,18 @@ def manual_wait(job) -> bool:
 
     Notes:
         - The function checks in one minute intervals for state changes
-        - A reminder is sent every 10 minutes.
+        - A reminder is sent every 5 minutes.
         - A final notification is sent when one minute is left, warning of potential
           cancellation.
     """
     user_ready = False
     wait_time: int = 30
+    name = utils.notify_name(job)
 
-    title = "Manual Mode Activated!"
-    message = f"ARM has taken it's hands off the wheels. You have {wait_time} minutes to set the job."
-    notify(job, title, message)
+    notify(job, "Waiting for You",
+           f"Pick titles for {name} on the Home page. You have {wait_time} minutes.")
 
     # Wait for the user to set the files and then start
-    title = "Waiting for input on job!"
     for i in range(wait_time, 0, -1):
         # Wait for a minute
         sleep(60)
@@ -1618,18 +1620,19 @@ def manual_wait(job) -> bool:
         # Check the job state (true once ready)
         if job.manual_start:
             user_ready = True
-            title = "The Wait is Over"
-            message = "Thanks for not forgetting me, I am now processing your job."
-            notify(job, title, message)
+            notify(job, "Rip Started", f"Got your picks for {name}. Ripping now.")
             break
         else:
+            # A minute has passed in this loop step, so i - 1 minutes are left.
+            minutes_left = i - 1
             # If nothing has happened, remind the user every 5 minutes
-            if i % 5 == 0 and i != wait_time:
-                body = f"Don't forget me, I need your help to continue doing ARM things!. You have {i} minutes."
-                notify(job, title, body)
+            if minutes_left > 1 and minutes_left % 5 == 0:
+                notify(job, "Reminder",
+                       f"Pick titles for {name} on the Home page. {minutes_left} minutes left.")
 
-            if i == 1:
-                body = "ARM is about to cancel this job!!! You have less than 1 minute left!"
-                notify(job, title, body)
+            if minutes_left == 1:
+                notify(job, "Reminder",
+                       f"Pick titles for {name} on the Home page. 1 minute left, "
+                       "then the rip is cancelled.")
 
     return user_ready

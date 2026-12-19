@@ -54,7 +54,7 @@ def update_database():
         else:
             # No method defined
             app.logger.debug(f"No update method defined from DB Update - {form.dbfix.data}")
-            flash("Error no update method specified, report this as a bug.", "error")
+            flash("Error no update method specified, report this as a bug.", "danger")
 
         # Update the arm UI config from DB post update
         ui_utils.arm_db_cfg()

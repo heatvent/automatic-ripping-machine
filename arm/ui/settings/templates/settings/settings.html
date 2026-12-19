@@ -23,7 +23,7 @@
             <div class="col">
                 <div class="jumbotron" style="padding-top: 1rem;">
                     <div class="alert alert-info d-flex justify-content-between align-items-center flex-wrap" role="note">
-                        <span class="mr-2">Lossless or compressed, main movie or whole disc, language and subtitles: set them with a few checkboxes.</span>
+                        <span class="mr-2">Start here: lossless or compressed, main movie or whole disc, language and subtitles, set with a few checkboxes.</span>
                         <a class="btn btn-primary btn-sm" href="{{ url_for('route_settings.rip_profile') }}">Rip Profile</a>
                     </div>
                     <!-- Nav Tabs -->
@@ -34,7 +34,7 @@
                         </li>
                         <li class="nav-item" role="presentation">
                             <a class="nav-link" id="drives-tab" data-toggle="tab" href="#drives" role="tab"
-                               aria-controls="drives" aria-selected="false">Disk Drives</a>
+                               aria-controls="drives" aria-selected="false">Disc Drives</a>
                         </li>
                         <li class="nav-item" role="presentation">
                             <a class="nav-link" id="ripper-tab" data-toggle="tab" href="#ripper" role="tab"
@@ -283,7 +283,7 @@
                     return;
                 }
                 var shown = form.classList.toggle("show-unused");
-                this.textContent = shown ? "Hide unused services" : this.getAttribute("data-show-label");
+                this.textContent = shown ? "Hide Unused Services" : this.getAttribute("data-show-label");
             });
             $("#myTab a[data-toggle='tab']").on("shown.bs.tab", function (e) {
                 var href = e.target.getAttribute("href");

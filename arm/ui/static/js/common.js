@@ -50,7 +50,7 @@ function addJobItem(job, authenticated) {
     x += buildMiddleSection(job);
     x += buildRightSection(job, idsplit, authenticated);
     x += playlistPickerHtml(job, idsplit);
-    x += jobErrorsHtml(job);
+    x += jobErrorsHtml(job, jobHref);
     x += "</div></div></div>";
     return x;
 }
@@ -80,21 +80,53 @@ function safeUrl(url, fallback) {
     return fallback;
 }
 
-function jobErrorsHtml(job) {
-    const errors = job && job.errors && job.errors !== "None" ? String(job.errors) : "";
+function jobErrorsText(job) {
+    return job && job.errors && job.errors !== "None" ? String(job.errors) : "";
+}
+
+/* Warning box on a Home card: at most two lines, then a link to the full text. */
+function jobErrorsHtml(job, jobHref) {
+    const errors = jobErrorsText(job);
     const hidden = errors ? "" : " hidden";
-    return `<div class="job-card-warning alert alert-warning mb-0"${hidden} id="jobId${job.job_id}_errors" role="status">${escapeHtml(errors)}</div>`;
+    const jid = escapeHtml(job.job_id);
+    const link = jobHref
+        ? `<a class="d-block small mt-1" href="${escapeHtml(jobHref)}">See Job Details</a>` : "";
+    return `<div class="job-card-warning alert alert-warning mb-0"${hidden} id="jobId${jid}_errors" role="status">` +
+        `<span id="jobId${jid}_errors_text" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(errors)}</span>${link}</div>`;
+}
+
+/* Line under the card's progress bar: "Speed: 85 fps (Average 92 fps)". */
+function fpsText(job) {
+    const cur = Number(job.cur_fps);
+    const avg = Number(job.avg_fps);
+    if (!(cur > 0)) {
+        return "";
+    }
+    const average = avg > 0 ? ` (Average ${Math.round(avg)} fps)` : "";
+    return `${Math.round(cur)} fps${average}`;
+}
+
+function hasText(value) {
+    return value !== undefined && value !== null && String(value).trim() !== "" &&
+        !["none", "null", "unknown"].includes(String(value).trim().toLowerCase());
+}
+
+/* True when the card shows a progress bar (ripping, transcoding, or an audio CD in progress). */
+function progressBarShown(job) {
+    const rippingBar = job.status === "ripping" && hasText(job.progress);
+    const transcodeBar = (job.status === "transcoding" || job.status === "waiting_transcode") && hasText(job.progress);
+    const musicBar = job.disctype === "music" && hasText(job.stage);
+    return Boolean(rippingBar || transcodeBar || musicBar);
 }
 
 function transcodingCheck(job) {
     let x = "";
-    const rippingBar = job.status === "ripping" && job.stage && job.progress;
-    const transcodeBar = (job.status === "transcoding" || job.status === "waiting_transcode") && job.stage && job.progress;
-    const musicBar = job.disctype === "music" && job.stage;
-    if (rippingBar || transcodeBar || musicBar) {
+    const transcodeBar = job.status === "transcoding" || job.status === "waiting_transcode";
+    if (progressBarShown(job)) {
         const jid = escapeHtml(job.job_id);
         const pct = Number(job.progress_round) || 0;
-        x += `<div id="jobId${jid}_stage"><strong>Stage: </strong>${escapeMultiline(job.stage)}</div>`;
+        const stage = hasText(job.stage) ? escapeMultiline(job.stage) : "";
+        x += `<div id="jobId${jid}_stage"${stage ? "" : " hidden"}>${stage}</div>`;
         x += `<div id="jobId${jid}_progress" >`;
         x += `<div class="progress">
                 <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar"
@@ -105,22 +137,20 @@ function transcodingCheck(job) {
                     </small>
                 </div>
               </div></div>`;
-        x += `<div id="jobId${jid}_eta"><strong>ETA: </strong>${escapeHtml(job.eta)}</div>`;
+        const eta = hasText(job.eta) ? escapeHtml(job.eta) : "";
+        x += `<div id="jobId${jid}_eta"${eta ? "" : " hidden"}>${eta}</div>`;
         if (transcodeBar) {
-            x += `<div id="jobId${jid}_cur_fps"><strong>CUR FPS: </strong>${escapeHtml(job.cur_fps)}</div>`;
-            x += `<div id="jobId${jid}_avg_fps"><strong>AVG FPS: </strong>${escapeHtml(job.avg_fps)}</div>`;
+            const speed = fpsText(job);
+            x += `<div id="jobId${jid}_speed"${speed ? "" : " hidden"}><strong>Speed: </strong>${escapeHtml(speed)}</div>`;
         }
     }
-    // Use ARM Date Format from Settings when the API sends it.
+    // Date and time follow Settings (Date Format and Clock Format); the server formats them.
     if (job.start_display) {
-        x += `<strong>Started:</strong> ${escapeHtml(job.start_display)}<br>`;
-    } else {
-        const d = new Date(Date.parse(job.start_time));
-        const datestring = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-        x += `<strong>Start Date:</strong> ${escapeHtml(datestring)}<br>`;
-        x += `<strong>Start Time:</strong> ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}<br>`;
+        x += `<div><strong>Started: </strong>${escapeHtml(job.start_display)}</div>`;
     }
-    x += `<strong>Job Time:</strong> ${job.job_length === undefined ? "Ongoing" : escapeHtml(job.job_length)}<br>`;
+    if (hasText(job.job_length)) {
+        x += `<div><strong>Duration: </strong>${escapeHtml(job.job_length)}</div>`;
+    }
     return x;
 }
 
@@ -128,11 +158,25 @@ function isMusicJob(job) {
     return job.disctype === "music" || job.video_type === "Music";
 }
 
+const DISC_LABELS = {
+    dvd: "DVD",
+    bluray: "Blu-ray",
+    bluray4k: "4K Blu-ray",
+    music: "Audio CD",
+    data: "Data Disc",
+};
+const VIDEO_TYPE_LABELS = {movie: "Movie", series: "Series"};
+
+/* "Movie", "Series", "Audio CD"; the disc type when the video type isn't known yet. */
 function jobTypeLabel(job) {
     if (isMusicJob(job)) {
-        return "Music";
+        return "Audio CD";
     }
-    return job.video_type;
+    const video = VIDEO_TYPE_LABELS[String(job.video_type || "").toLowerCase()];
+    if (video) {
+        return video;
+    }
+    return DISC_LABELS[String(job.disctype || "").toLowerCase()] || "";
 }
 
 function hasPosterUrl(job) {
@@ -188,7 +232,7 @@ function musicCheck(job, idsplit) {
         const jid = encodeURIComponent(idsplit[1]);
         x = `<a href="titlesearch?job_id=${jid}" class="btn btn-sm btn-primary">Title Search</a>
              <a href="customTitle?job_id=${jid}" class="btn btn-sm btn-primary">Custom Title</a>
-             <a href="changeparams?config_id=${jid}" class="btn btn-sm btn-primary">Edit Settings</a>`;
+             <a href="changeparams?config_id=${jid}" class="btn btn-sm btn-primary">Edit Rip Settings</a>`;
     }
     return x;
 }
@@ -198,11 +242,11 @@ function posterCheck(job) {
 }
 
 const STATUS_LABELS = {
-    success: "Success",
+    success: "Completed",
     fail: "Failed",
     waiting_manual: "Waiting for Title",
     waiting_playlist: "Pick Title",
-    active: "Active",
+    active: "Starting",
     ripping: "Ripping",
     waiting: "Waiting",
     info: "Reading Disc",
@@ -259,22 +303,34 @@ function statusBadgeHtml(id, status, job) {
 
 function titleManual(job) {
     const raw = (job.title_manual && job.title_manual !== "None") ? job.title_manual : job.title;
-    const title = (raw && raw !== "None" && raw !== "null") ? raw : "Title unknown";
-    const year = (job.year && job.year !== "None") ? job.year : "";
+    const title = (raw && raw !== "None" && raw !== "null") ? raw : "Unknown Title";
+    const year = (job.year && job.year !== "None" && job.year !== "0000") ? job.year : "";
     return year ? `${title} (${year})` : `${title}`;
 }
 
+/* Same as the job page: GB with one decimal from 1 GB, else whole MB or KB. */
 function formatBytes(n) {
-    let value = Number(n) || 0;
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    let i = 0;
-    while (value >= 1024 && i < units.length - 1) {
-        value /= 1024;
-        i += 1;
+    const value = Number(n) || 0;
+    if (value <= 0) {
+        return "";
     }
-    const shown = i === 0 ? String(Math.round(value)) : value.toFixed(1);
-    return `${shown} ${units[i]}`;
+    if (value >= Math.pow(1024, 3)) {
+        return `${(value / Math.pow(1024, 3)).toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1})} GB`;
+    }
+    if (value >= Math.pow(1024, 2)) {
+        return `${Math.round(value / Math.pow(1024, 2)).toLocaleString("en-US")} MB`;
+    }
+    return `${Math.max(1, Math.round(value / 1024)).toLocaleString("en-US")} KB`;
 }
+
+/* Runtime in minutes as h:mm:ss, like the title lengths. */
+function minutesToHms(minutes) {
+    const total = Math.round(Number(minutes) || 0);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}:00`;
+}
+
+/* Title picks that couldn't be saved: job id -> time of the failure. */
+const pickErrors = {};
 
 function pickCountdownText(deadline, title) {
     const left = Math.max(0, Math.round(deadline - Date.now() / 1000));
@@ -299,17 +355,29 @@ function playlistPickerHtml(job, idsplit) {
     const jobId = escapeHtml(idsplit[1]);
     let rows = picks.map(function (pick) {
         const notes = [];
-        if (pick.runtime_match) {
-            notes.push("Matches Official Runtime");
-        }
         if (pick.suggested) {
             notes.push("Suggested");
+        }
+        if (pick.runtime_match) {
+            notes.push("Matches Official Runtime");
         }
         const noteLine = notes.length
             ? `<span class="playlist-suggested d-block">${escapeHtml(notes.join(" · "))}</span>` : "";
         const track = escapeHtml(pick.track_number);
+        const chapters = Number(pick.chapters) || 0;
+        const parts = [`Title ${track}`];
+        if (pick.length_hms) {
+            parts.push(escapeHtml(pick.length_hms));
+        }
+        if (chapters > 0) {
+            parts.push(`${chapters.toLocaleString("en-US")} ${chapters === 1 ? "Chapter" : "Chapters"}`);
+        }
+        const size = formatBytes(pick.filesize);
+        if (size) {
+            parts.push(escapeHtml(size));
+        }
         return `<button type="button" class="btn btn-sm btn-primary playlist-pick" data-job="${jobId}" data-track="${track}">
-            <span class="d-block">Title ${track} · ${escapeHtml(pick.length_hms || "")} · ${Number(pick.chapters) || 0} ch · ${formatBytes(pick.filesize)}</span>${noteLine}
+            <span class="d-block">${parts.join(" · ")}</span>${noteLine}
         </button>`;
     }).join("");
     if (!rows) {
@@ -317,10 +385,13 @@ function playlistPickerHtml(job, idsplit) {
     }
     const versions = job.playlist_reason === "versions";
     const runtimeNote = (versions && Number(job.official_runtime) > 0)
-        ? ` Official runtime: ${Number(job.official_runtime)} min.` : "";
+        ? `<div class="playlist-runtime">Official Runtime: ${escapeHtml(minutesToHms(job.official_runtime))}</div>` : "";
     const label = versions
-        ? `This disc has more than one version of the movie (for example theatrical and extended).${runtimeNote} Pick a title, or ARM will rip the suggested one when the wait ends.`
-        : "This disc repeats the movie playlist. Pick a title, or ARM will use the suggested one in five minutes.";
+        ? "This disc has more than one version of the movie (for example theatrical and extended). Pick a title, or the suggested title is ripped when the timer runs out."
+        : "This disc repeats the movie playlist. Pick a title, or the suggested title is ripped when the timer runs out.";
+    const failedAt = pickErrors[String(idsplit[1])] || 0;
+    const pickError = (failedAt && Date.now() - failedAt < 15000)
+        ? `<div class="playlist-pick-error text-danger small" role="alert">Couldn't Save Your Pick. Try Again.</div>` : "";
     const allLabel = versions ? "Rip All of These Titles" : "Rip All Similar Titles";
     const suggestedPick = picks.find(function (pick) { return pick.suggested; });
     const deadline = Number(job.pick_deadline) || 0;
@@ -329,7 +400,9 @@ function playlistPickerHtml(job, idsplit) {
         : "";
     return `<div class="playlist-picker" id="jobId${escapeHtml(job.job_id)}_playlist">
         <div class="playlist-picker-label">${escapeHtml(label)}</div>
+        ${runtimeNote}
         ${countdown}
+        ${pickError}
         <div class="btn-group-vertical job-actions playlist-picks">${rows}
             <button type="button" class="btn btn-sm btn-secondary playlist-pick" data-job="${jobId}" data-track="all">${allLabel}</button>
         </div>
@@ -341,7 +414,8 @@ function buildMiddleSection(job) {
     x = "<div class=\"job-card-details\"><div class=\"card-body px-1 py-1\">";
     const jid = escapeHtml(job.job_id);
     x += `<div id="jobId${jid}_video_type"><strong>Type: </strong>${escapeHtml(jobTypeLabel(job))}</div>`;
-    x += `<div id="jobId${jid}_devpath"><strong>Device: </strong>${escapeHtml(job.devpath)}</div>`;
+    const drive = hasText(job.drive_name) ? escapeHtml(job.drive_name) : "";
+    x += `<div id="jobId${jid}_drive"${drive ? "" : " hidden"}><strong>Drive: </strong>${drive}</div>`;
     x += `<div><strong>Status: </strong>${statusBadgeHtml("jobId" + job.job_id + "_status", job.status, job)}</div>`;
     x += `<div id="jobId${jid}_progress_section">${transcodingCheck(job)}</div></div></div>`;
     return x;
@@ -370,7 +444,7 @@ function buildRightSection(job, idsplit, authenticated) {
         if (onHome) {
             x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="abandon" data-jobid="${jidAttr}"
               data-href="json?job=${jidUrl}&amp;mode=abandon">Abandon Job</button>
-              <a href="${logUrl}" class="btn btn-sm btn-primary">View Logfile</a>`;
+              <a href="${logUrl}" class="btn btn-sm btn-primary">View Log</a>`;
             if (typeof isMusicJob === "function" && isMusicJob(job)) {
                 x += `<a href="titlesearch?job_id=${jidUrl}" class="btn btn-sm btn-primary">Title Search</a>
               <a href="customTitle?job_id=${jidUrl}" class="btn btn-sm btn-primary">Custom Title</a>`;
@@ -378,7 +452,7 @@ function buildRightSection(job, idsplit, authenticated) {
         } else {
             x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="delete" data-jobid="${jidAttr}"
               data-href="json?job=${jidUrl}&amp;mode=delete">Delete Job</button>
-              <a href="${logUrl}" class="btn btn-sm btn-primary">View Logfile</a>`;
+              <a href="${logUrl}" class="btn btn-sm btn-primary">View Log</a>`;
         }
         x += `</div>`;
     }
@@ -387,32 +461,38 @@ function buildRightSection(job, idsplit, authenticated) {
 }
 
 
+const ABANDON_TEXT = "The rip stops and the disc is ejected. This can't be undone.";
+
 function updateModal(modal, modalTitle = "", modalBody = "") {
     switch (actionType) {
         case "abandon":
             modalTitle = "Abandon This Job?";
-            modalBody = "This item will be set to abandoned. You cannot set it back to active! Are you sure?";
+            modalBody = ABANDON_TEXT;
             break;
         case "delete":
             modalTitle = "Delete This Job Forever?";
-            modalBody = "This item will be permanently deleted and cannot be recovered. Are you sure?";
+            modalBody = "The job is removed from History. This can't be undone.";
             break;
         case "fixperms":
             modalTitle = "Fix This Job's Folder Permissions?";
-            modalBody = "This will try to set the chmod values from your arm.yaml. It wont always work, you may need to do this manually";
+            modalBody = "Sets the file permissions from Settings. This may not work on every file system.";
             break;
         case "search":
             modalTitle = "Search the Database";
             modalBody = `<div class="input-group mb-3"><div class="input-group-prepend"><span class="input-group-text" id="searchlabel">Search </span></div>
-                       <input type="text" class="form-control" id="searchquery" aria-label="searchquery" name="searchquery" placeholder="Search...."
-                       value="" aria-describedby="searchlabel"><div id="validationServer03Feedback" class="invalid-feedback">Search string too short.</div></div>`;
+                       <input type="text" class="form-control" id="searchquery" aria-label="searchquery" name="searchquery" placeholder="Search…"
+                       value="" aria-describedby="searchlabel"><div id="validationServer03Feedback" class="invalid-feedback">Type at least 2 characters.</div></div>`;
             break;
         default:
             modalTitle = "Do You Want to Leave This Page?";
-            modalBody = "To view the log file you need to leave this page. Would you like to leave ?";
+            modalBody = "To view the log you need to leave this page. Do you want to leave?";
     }
     modal.find(".modal-title").text(modalTitle);
-    modal.find(".modal-body").html(modalBody);
+    if (actionType === "search") {
+        modal.find(".modal-body").html(modalBody);
+    } else {
+        modal.find(".modal-body").html(`<p id="m-body">${escapeHtml(modalBody)}</p>`);
+    }
 }
 
 

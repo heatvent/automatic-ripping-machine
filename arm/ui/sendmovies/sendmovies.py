@@ -23,12 +23,12 @@ def send_movies():
     This isn't very optimised and can be slow and causes a huge number of requests
     """
     if request.args.get('s') is None:
-        session["page_title"] = "Send Movies/Series"
+        session["page_title"] = "Send Titles"
         return render_template('send_movies_form.html')
 
     job_list = db.session.query(Job).filter_by(hasnicetitle=True, disctype="dvd").all()
     return_job_list = [job.job_id for job in job_list]
 
-    session["page_title"] = "Send Movies/Series"
+    session["page_title"] = "Send Titles"
 
     return render_template('send_movies.html', job_list=return_job_list)

@@ -1,24 +1,14 @@
-
-
-        \          SORRY            /
-         \                         /
-          \    This page does     /
-           ]   not exist yet.    [    ,'|
-           ]                     [   /  |
-           ]___               ___[ ,'   |
-           ]  ]\             /[  [ |:   |
-           ]  ] \           / [  [ |:   |
-           ]  ]  ]         [  [  [ |:   |
-           ]  ]  ]__     __[  [  [ |:   |
-           ]  ]  ] ]\ _ /[ [  [  [ |:   |
-           ]  ]  ] ] (#) [ [  [  [ :===='
-           ]  ]  ]_].nHn.[_[  [  [
-           ]  ]  ]  HHHHH. [  [  [
-           ]  ] /   `HH("N  \ [  [
-           ]__]/     HHH  "  \[__[
-           ]         NNN         [
-           ]         N/"         [
-           ]         N H         [
-          /          N            \
-         /           q,            \
-        /                           \
+{# Plain error card. Never show raw exception text here: it is in the log. #}
+{% set not_found = (code|default(0))|int == 404 %}
+<div class="card mx-auto my-5" style="max-width: 32rem;">
+    <div class="card-body text-center">
+        {% if not_found %}
+        <h2 class="card-title">Page Not Found</h2>
+        <p class="card-text">That page doesn't exist. Check the address, or go back to Home.</p>
+        {% else %}
+        <h2 class="card-title">Something Went Wrong</h2>
+        <p class="card-text">ARM couldn't finish that. The details are in the ARM log.</p>
+        {% endif %}
+        <a class="btn btn-primary" href="/">Back to Home</a>
+    </div>
+</div>

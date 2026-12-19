@@ -55,7 +55,7 @@ class TestSettingMeta(unittest.TestCase):
             "# Ignore titles shorter than this length.\n# Unit: seconds. Default: 600.",
         )
         self.assertTrue(help_text.startswith("Ignore titles shorter"))
-        self.assertTrue(help_text.endswith("YAML key: <code>MINLENGTH</code>"))
+        self.assertTrue(help_text.endswith('<small class="text-muted">Config Key: MINLENGTH</small>'))
         self.assertIn("Unit: seconds", help_text)
         self.assertNotIn("# Ignore", help_text)
         self.assertNotIn("# Unit", help_text)
@@ -68,7 +68,7 @@ class TestSettingMeta(unittest.TestCase):
     def test_format_setting_help_empty_comment(self):
         help_text = format_setting_help("FOO", "")
         self.assertTrue(help_text.startswith("No description is available"))
-        self.assertTrue(help_text.endswith("YAML key: <code>FOO</code>"))
+        self.assertTrue(help_text.endswith('<small class="text-muted">Config Key: FOO</small>'))
 
     def test_strip_comment_hashes(self):
         self.assertEqual(
@@ -95,7 +95,7 @@ class TestSettingMeta(unittest.TestCase):
         groups = grouped_setting_keys(settings)
         titles = [title for _, title, _ in groups]
         self.assertIn("Identity", titles)
-        self.assertIn("Rip with MakeMKV", titles)
+        self.assertIn("Ripping", titles)
         self.assertIn("HandBrake", titles)
         other = [keys for group_id, _, keys in groups if group_id == "other"]
         self.assertEqual(other, [["CUSTOM_EXTRA"]])
@@ -195,7 +195,7 @@ class TestSettingMeta(unittest.TestCase):
         pages = page_setting_groups(settings)
         titles = [title for _, title, _ in pages["ripper"]]
         self.assertIn("Identify", titles)
-        self.assertIn("Tracks to Rip", titles)
+        self.assertIn("Titles to Rip", titles)
         self.assertIn("Transcode", titles)
         self.assertIn("HandBrake", titles)
         self.assertIn("FFmpeg", titles)
@@ -242,7 +242,7 @@ class TestSettingMeta(unittest.TestCase):
             self.assertIn(key, ripper_keys)
         self.assertEqual(setting_label("MKV_LANG"), "Language")
         self.assertEqual(setting_label("MKV_INCLUDE_CORE"), "Include HD Core")
-        self.assertEqual(setting_label("MAINFEATURE"), "Main Title Only")
+        self.assertEqual(setting_label("MAINFEATURE"), "Main Movie Only")
         pages_main = page_setting_groups({"MAINFEATURE": "true", "HB_PRESET_DVD": "HQ"})
         ripper_keys_main = [key for _, _, keys in pages_main["ripper"] for key in keys]
         self.assertIn("MAINFEATURE", ripper_keys_main)
@@ -288,6 +288,29 @@ class TestSettingMeta(unittest.TestCase):
         self.assertIn("index_refresh", validate_ui_form(100, 25))
         self.assertIn("database_limit", validate_ui_form(2000, 0))
         self.assertEqual(validate_ui_form(2000, 25), {})
+
+
+class TestNotificationTestUrl(unittest.TestCase):
+    """Public UI URL already holds the protocol and port; don't add them twice."""
+
+    def test_url_with_scheme_is_used_as_is(self):
+        from arm.ui.settings.settings import notification_test_url
+        config = {"UI_BASE_URL": "http://192.168.0.10:8080", "WEBSERVER_PORT": 8080}
+        self.assertEqual(notification_test_url(config), "http://192.168.0.10:8080")
+
+    def test_bare_host_gets_scheme_and_port(self):
+        from arm.ui.settings.settings import notification_test_url
+        config = {"UI_BASE_URL": "arm.local", "WEBSERVER_PORT": 8080}
+        self.assertEqual(notification_test_url(config), "http://arm.local:8080")
+
+    def test_host_with_port_keeps_it(self):
+        from arm.ui.settings.settings import notification_test_url
+        config = {"UI_BASE_URL": "arm.local:9000", "WEBSERVER_PORT": 8080}
+        self.assertEqual(notification_test_url(config), "http://arm.local:9000")
+
+    def test_empty_gives_no_link(self):
+        from arm.ui.settings.settings import notification_test_url
+        self.assertEqual(notification_test_url({"UI_BASE_URL": "", "WEBSERVER_PORT": 8080}), "")
 
 
 class TestAbcdeUtils(unittest.TestCase):

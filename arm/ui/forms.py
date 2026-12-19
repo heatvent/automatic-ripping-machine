@@ -5,6 +5,8 @@ from wtforms import StringField, SubmitField, SelectField, \
     HiddenField, FileField
 from wtforms.validators import DataRequired, Optional
 
+from arm.config.config_utils import ENUM_SETTING_CHOICES
+
 
 class TitleSearchForm(FlaskForm):
     """Main title search form used on pages\n
@@ -19,15 +21,15 @@ class TitleSearchForm(FlaskForm):
 class ChangeParamsForm(FlaskForm):
     """Change config parameters form, used on pages\n
           - /changeparams"""
-    RIPMETHOD = SelectField('Rip Method: ', choices=[('mkv', 'mkv'), ('backup', 'backup'),
-                                                     ('backup_dvd', 'backup_dvd')])
-    DISCTYPE = SelectField('Disc Type: ', choices=[('dvd', 'DVD'), ('bluray', 'Blu-ray'),
-                                                   ('music', 'Music'), ('data', 'Data')])
+    # Same names as Settings → Rip Method.
+    RIPMETHOD = SelectField('Rip Method', choices=list(ENUM_SETTING_CHOICES["RIPMETHOD"]))
+    DISCTYPE = SelectField('Disc Type', choices=[('dvd', 'DVD'), ('bluray', 'Blu-ray'),
+                                                 ('music', 'Audio CD'), ('data', 'Data Disc')])
     # "music", "dvd", "bluray" and "data"
-    MAINFEATURE = BooleanField('Main Feature: ')
-    MINLENGTH = IntegerField('Minimum Length: ')
-    MAXLENGTH = IntegerField('Maximum Length: ')
-    submit = SubmitField('Submit')
+    MAINFEATURE = BooleanField('Main Movie Only')
+    MINLENGTH = IntegerField('Minimum Length (Seconds)')
+    MAXLENGTH = IntegerField('Maximum Length (Seconds)')
+    submit = SubmitField('Save')
 
 
 class SettingsForm(FlaskForm):

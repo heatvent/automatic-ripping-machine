@@ -17,8 +17,7 @@
                         </button>
                     </div>
                     <div class="modal-body">
-                        <p><span class="ui-icon ui-icon-alert" style="margin:12px 12px 20px 0;"></span>
-                            <span id="m-body">This job will be abandoned. Are you sure?</span></p>
+                        <p id="m-body">The rip stops and the disc is ejected. This can't be undone.</p>
                     </div>
                     <div class="modal-footer">
                         <button id="save-no" type="button" class="btn btn-secondary" data-dismiss="modal">No</button>
@@ -28,7 +27,17 @@
             </div>
         </div>
 
+        <div id="message1" class="alert alert-success d-none" role="status">
+            <p class="alert-heading mb-0">Job Abandoned</p>
+        </div>
+        <div id="message3" class="alert alert-danger d-none" role="alert">
+            <p class="alert-heading mb-0"></p>
+        </div>
         <div id="joblist" class="card-deck home-joblist" hidden></div>
+        <div id="home-empty" class="text-center text-muted my-5" hidden>
+            <h2 class="h4">No Discs Ripping</h2>
+            <p>Insert a disc to start.</p>
+        </div>
     </div>
 
     <script type="application/javascript" src="static/js/common.js?v={{ arm_version|default('1') }}"></script>

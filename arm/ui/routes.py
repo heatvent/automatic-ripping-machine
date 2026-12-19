@@ -94,12 +94,20 @@ def help_page():
 
 
 @app.route('/error')
-def was_error(error):
+def was_error():
     """
     Catch all error page
     :return: Error page
     """
-    return render_template(constants.ERROR_PAGE, title='error', error=error)
+    return render_template(constants.ERROR_PAGE, title='Error')
+
+
+@app.errorhandler(404)
+def handle_not_found(_error):
+    """Plain "Page Not Found" card instead of the default page."""
+    if request.path.startswith('/json') or request.args.get('json'):
+        return {'success': False, 'error': 'Not found'}, 404
+    return render_template(constants.ERROR_PAGE, title='Page Not Found', code=404), 404
 
 
 @app.errorhandler(413)

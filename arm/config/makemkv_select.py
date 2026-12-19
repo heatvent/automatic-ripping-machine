@@ -246,8 +246,33 @@ def format_hms(seconds):
     return f"{hours}:{minutes:02d}:{secs:02d}"
 
 
+def format_playlist_notice(similar_tracks, name="This Blu-ray"):
+    """Short notification body when a disc repeats the movie playlist."""
+    return (
+        f"{name} repeats the movie on {len(similar_tracks)} titles. ARM picked the most "
+        "likely one; check it, or pick another on the Home page."
+    )
+
+
+PLAYLIST_NOTE_PREFIX = "This Blu-ray repeats the movie on "
+
+
+def format_playlist_error(similar_tracks):
+    """One-line note saved on the job (shown on the Home card)."""
+    return f"{PLAYLIST_NOTE_PREFIX}{len(similar_tracks)} titles."
+
+
+def real_job_errors(errors):
+    """job.errors without the repeated-movie note, which is not a problem."""
+    if not errors:
+        return ""
+    lines = [line for line in str(errors).splitlines()
+             if line.strip() and not line.strip().startswith(PLAYLIST_NOTE_PREFIX)]
+    return "\n".join(lines)
+
+
 def format_playlist_warning(similar_tracks, mainfeature=False):
-    """User-facing warning when a disc repeats the movie playlist."""
+    """Detailed log message when a disc repeats the movie playlist."""
     lengths = [track_length_seconds(track) for track in similar_tracks]
     typical = max(lengths) if lengths else 0
     numbers = []
@@ -263,7 +288,7 @@ def format_playlist_warning(similar_tracks, mainfeature=False):
         track_list = f"{track_list}, … +{extra} more"
     message = (
         f"This Blu-ray has {len(similar_tracks)} titles about "
-        f"{format_hms(typical)} long (main-feature length). Studios sometimes "
+        f"{format_hms(typical)} long (main-movie length). Studios sometimes "
         "repeat the movie playlist to confuse ripping; only one of those "
         "titles is usually the real movie. ARM cannot tell which from "
         "duration alone. Check the ripped file, or use a manual-mode drive "
@@ -274,13 +299,13 @@ def format_playlist_warning(similar_tracks, mainfeature=False):
         message += f" Matching title numbers: {track_list}."
     if mainfeature:
         message += (
-            " Main Feature Only is on, so ARM will rip one title (most "
+            " Main Movie Only is on, so ARM will rip one title (most "
             "chapters, then largest, then longest). Confirm that file is "
             "the movie."
         )
     else:
         message += (
-            " Without Main Feature Only, ARM may rip every matching title."
+            " Without Main Movie Only, ARM may rip every matching title."
         )
     return message
 
@@ -506,17 +531,17 @@ def format_filesize(value):
 def format_version_choice(candidates, suggested=None, runtime_minutes=None,
                           wait_seconds=0, job_url=""):
     """Notification body listing each candidate title."""
-    lines = ["This disc has more than one movie-length title (for example "
+    lines = ["This disc has more than one movie-length title (for example, "
              "theatrical and extended cuts)."]
     if runtime_minutes:
-        lines.append(f"Official runtime: {int(runtime_minutes)} min.")
+        lines.append(f"Official runtime: {int(runtime_minutes)} minutes.")
     for track in candidates:
         notes = []
-        if matches_runtime(track, runtime_minutes):
-            notes.append("matches official runtime")
         if suggested is not None and track is suggested:
-            notes.append("suggested")
-        note = f" ({', '.join(notes)})" if notes else ""
+            notes.append("Suggested")
+        if matches_runtime(track, runtime_minutes):
+            notes.append("Matches Official Runtime")
+        note = f" ({' · '.join(notes)})" if notes else ""
         lines.append(
             f"Title {getattr(track, 'track_number', '?')}: "
             f"{format_hms(track_length_seconds(track))}, "
@@ -524,7 +549,8 @@ def format_version_choice(candidates, suggested=None, runtime_minutes=None,
             f"{_int_attr(track, 'chapters')} chapters{note}"
         )
     minutes = max(1, int(wait_seconds or 0) // 60)
-    lines.append(f"Pick one on the ARM Home page, or ARM rips the suggested title in {minutes} min.")
+    plural = "s" if minutes != 1 else ""
+    lines.append(f"Pick one on the Home page, or ARM rips the suggested title in {minutes} minute{plural}.")
     if job_url:
         lines.append(job_url)
     return "\n".join(lines)

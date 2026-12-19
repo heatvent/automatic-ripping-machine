@@ -85,11 +85,27 @@ class TestProfileFromConfig(unittest.TestCase):
         compressed = rp.profile_summary(rp.profile_from_config(dict(
             BASE_CONFIG, SKIP_TRANSCODE=False, MAINFEATURE=False, MKV_AUDIO="all",
             MKV_SUBTITLES="forced", MKV_EXCLUDE_COMMENTARY=False)))
-        self.assertIn("HandBrake (HQ 720p30 Surround for DVD, HQ 1080p30 Surround for Blu-ray)", compressed)
+        self.assertIn("Compressed (DVD: HQ 720p30 Surround, Blu-ray: HQ 1080p30 Surround)", compressed)
         self.assertIn("Whole Disc (Extras to Extras Folder)", compressed)
         self.assertIn("All English Audio Tracks", compressed)
         self.assertIn("English Forced Subtitles Only", compressed)
         self.assertIn("Commentary Kept", compressed)
+
+    def test_summary_plain_words(self):
+        same = rp.profile_summary(rp.profile_from_config(dict(
+            BASE_CONFIG, SKIP_TRANSCODE=False,
+            HB_PRESET_DVD="HQ 1080p30 Surround", HB_PRESET_BD="HQ 1080p30 Surround")))
+        self.assertTrue(same.startswith("Compressed (HQ 1080p30 Surround) · "))
+        odd = rp.profile_summary(rp.profile_from_config(dict(
+            BASE_CONFIG, MKV_AUDIO="besttrack", MKV_SUBTITLES="one_plus_forced_sdh")))
+        self.assertIn("English Audio (Custom Setting)", odd)
+        self.assertIn("Custom Subtitle Setting", odd)
+        self.assertNotIn("besttrack", odd)
+        self.assertNotIn("one_plus_forced", odd)
+        all_subs = rp.profile_summary(rp.profile_from_config(dict(
+            BASE_CONFIG, MKV_AUDIO="none", MKV_SUBTITLES="all")))
+        self.assertIn("No Audio", all_subs)
+        self.assertIn("All English Subtitle Tracks", all_subs)
 
 
 class TestUpdatesFromForm(unittest.TestCase):
@@ -221,8 +237,8 @@ class TestRipProfileRoute(unittest.TestCase):
         self.assertIn("Rip Profile", html)
         self.assertIn('name="video"', html)
         self.assertIn('name="subs_forced"', html)
-        self.assertIn("This profile gives:", html)
-        self.assertIn("All settings", html)
+        self.assertIn("Rip Profile:", html)
+        self.assertIn("All Settings", html)
 
     def test_settings_page_links_to_profile(self, _presets):
         path = os.path.join(os.path.dirname(__file__),
