@@ -2378,3 +2378,20 @@ html[data-theme="dark"] .btn-outline-danger:focus {
     font-size: 0.65rem;
   }
 }
+
+/* ---------- Help ---------- */
+.help-doc {
+  max-width: 960px;
+}
+
+.help-toc {
+  margin-bottom: 0.5rem;
+}
+
+.help-doc section {
+  scroll-margin-top: 1rem;
+}
+
+.help-steps li {
+  margin-bottom: 0.35rem;
+}
