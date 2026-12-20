@@ -200,21 +200,17 @@ def notify_entry(job):
                f"Edit: {display_address}/jobdetail?job_id={job.job_id}")
     elif job.disctype == "music":
         notify(job, "Disc Found", f"{notify_name(job)} · Audio CD\nRipping all tracks.")
-    elif job.disctype == "data":
-        label = " ".join(str(job.label or "").split())
-        heading = f"{label} · Data Disc" if label and label.lower() != "none" else "Data Disc"
-        notify(job, "Disc Found", f"{heading}\nCopying the files.")
     else:
         raise RipperException("Could not determine disc type")
 
 
 def sleep_check_process(process_str, max_processes, sleep=(20, 120, 10)):
     """
-    New function to check for max_transcode from job.config and force obey limits\n
+    Wait until fewer than max_processes copies of process_str are running\n
     :param str process_str: The process string from arm.yaml
-    :param int max_processes: The user defined limit for maximum transcodes
+    :param int max_processes: The user defined limit for how many may run at once
     :param (tuple, int) sleep: tuple: (min sleep time, max sleep time, step) or sleep time as int.
-    :return bool: when we have space in the transcode queue
+    :return bool: True once there is room
     """
     if max_processes <= 0:
         return False  # sleep limit disabled
@@ -326,11 +322,11 @@ def completed_dir(config, video_type):
 def direct_raw_base(job):
     """Where MakeMKV should write a lossless movie rip, or None for RAW_PATH.
 
-    A lossless movie (no transcode, MKV rip method) is ripped straight onto the
+    A movie (MKV rip method) is ripped straight onto the
     movie share into a hidden ``.arm-incoming`` folder; moving it into the
     library afterwards is then a rename on the same share, not a copy.
     """
-    if job.video_type != "movie" or not job.config.SKIP_TRANSCODE:
+    if job.video_type != "movie":
         return None
     if str(job.config.RIPMETHOD).lower() != "mkv":
         return None
@@ -368,7 +364,7 @@ def fix_job_title(job):
 #  ############## Start of post processing functions
 def move_files(base_path, filename, job, is_main_feature=False):
     """
-    Run extra checks then move files from RAW_PATH or TRANSCODE_PATH to final media directory\n
+    Run extra checks then move a ripped file into the final media directory\n
     :param str base_path: Path to source directory\n
     :param str filename: name of file to be moved\n
     :param job: instance of Job class\n
@@ -390,7 +386,8 @@ def move_files(base_path, filename, job, is_main_feature=False):
     make_dir(movie_path)
 
     if is_main_feature:
-        movie_file = os.path.join(movie_path, video_title + "." + job.config.DEST_EXT)
+        extension = os.path.splitext(filename)[1] or ".mkv"
+        movie_file = os.path.join(movie_path, video_title + extension)
         logging.info(f"Track is the Main Title.  Moving '{os.path.join(base_path, filename)}' to {movie_file}")
         target = movie_file
         moved = move_files_main(os.path.join(base_path, filename), movie_file, movie_path)
@@ -407,7 +404,7 @@ def move_files(base_path, filename, job, is_main_feature=False):
 
 
 def record_move_problem(job, message):
-    """Remember that a file stayed behind, so its raw/transcode copy is kept.
+    """Remember that a file stayed behind, so its ripped copy is kept.
 
     Adds the message to job.errors as well.
     """
@@ -421,7 +418,7 @@ def record_move_problem(job, message):
         except AttributeError:
             return
     problems.append(str(message))
-    logging.error(f"File move problem: {message}. Raw and transcoded files will be kept.")
+    logging.error(f"File move problem: {message}. The ripped files will be kept.")
     existing = format_job_errors(getattr(job, "errors", None))
     combined = f"{existing}; {message}" if existing else str(message)
     try:
@@ -533,8 +530,7 @@ def _calculate_filename_similarity(expected_base, actual_base):
 def find_matching_file(expected_file):
     """
     Find a file that matches the expected filename, handling minor naming discrepancies.
-    This is particularly useful for MKV files transcoded by HandBrake where the output
-    filename may differ slightly from what's stored in the database.
+    Useful when the file name on disk differs slightly from what's stored in the database.
 
     :param str expected_file: The full path to the expected file
     :return str: The actual file path if found, or the original expected_file if no match
@@ -610,22 +606,6 @@ def move_files_main(old_file, new_file, base_path):
     return True
 
 
-def move_movie_poster(final_directory, hb_out_path):
-    """move movie poster\n
-    ---------\n
-    DEPRECIATED - Arm already builds the final path so moving is no longer needed"""
-    src_poster = os.path.join(hb_out_path, "poster.png")
-    dst_poster = os.path.join(final_directory, "poster.png")
-    if os.path.isfile(src_poster):
-        if not os.path.isfile(dst_poster):
-            try:
-                shutil.move(src_poster, dst_poster)
-            except Exception as poster_error:
-                logging.error(f"Unable to move poster.png to '{final_directory}' - Error: {poster_error}")
-        else:
-            logging.info("File: poster.png already exists.  Not moving.")
-
-
 def scan_emby():
     """Trigger a media scan on Emby"""
 
@@ -654,7 +634,7 @@ def delete_raw_files(dir_list, job=None):
         return
     if job is not None and job_has_move_problems(job):
         logging.warning(
-            "Not deleting raw/transcode folders: some files were not moved to the "
+            "Not deleting the rip folder: some files were not moved to the "
             f"completed folder ({'; '.join(job._arm_move_problems)})."
         )
         return
@@ -1238,79 +1218,6 @@ def rip_music(job, logfile):
     return False
 
 
-def data_rip_command(devpath, out_file, extra_parameters=""):
-    """dd argument list for a data disc; DATA_RIP_PARAMETERS is split like a shell would."""
-    cmd = ["dd", f"if={devpath}", f"of={out_file}"]
-    try:
-        cmd += shlex.split(str(extra_parameters or ""))
-    except ValueError as error:
-        logging.warning(f"Ignoring unparsable DATA_RIP_PARAMETERS ({error})")
-    return cmd
-
-
-def rip_data(job):
-    """
-    Rip data disc using dd\n
-    :param job: Current job
-    :return: True/False for success/fail
-    """
-    success = False
-    if job.label == "" or job.label is None:
-        job.label = "data-disc"
-    # get filesystem in order
-    # Same names as before; only path separators are neutralised.
-    safe_label = str(job.label).replace("/", "-").replace("\x00", "") or "data-disc"
-    raw_path = os.path.join(job.config.RAW_PATH, safe_label)
-    final_path = os.path.join(job.config.COMPLETED_PATH, convert_job_type(job.video_type))
-    final_file_name = safe_label
-
-    if (make_dir(raw_path)) is False:
-        random_time = str(round(time.time() * 100))
-        raw_path = os.path.join(job.config.RAW_PATH, safe_label + "_" + random_time)
-        final_file_name = f"{safe_label}_{random_time}"
-        make_dir(raw_path, False)
-
-    final_path = os.path.join(final_path, final_file_name)
-    incomplete_filename = os.path.join(raw_path, safe_label + ".part")
-    make_dir(final_path)
-    logging.info(f"Ripping data disc to: {incomplete_filename}")
-    # Added from pull 366
-    cmd = data_rip_command(job.devpath, incomplete_filename, cfg.arm_config["DATA_RIP_PARAMETERS"])
-    log_target = os.path.join(job.config.LOGPATH, os.path.basename(str(job.logfile)))
-    logging.debug(f"Sending command: {cmd}")
-    moved = False
-    try:
-        with open(log_target, "a", encoding="utf-8") as log_handle:
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=log_handle, check=True)
-        full_final_file = os.path.join(final_path, f"{safe_label}.iso")
-        logging.info(f"Moving data-disc from '{incomplete_filename}' to '{full_final_file}'")
-        moved = move_files_main(incomplete_filename, full_final_file, final_path)
-        if moved:
-            logging.info("Data rip call successful")
-            success = True
-        else:
-            err = f"Data rip finished but the image could not be moved to {full_final_file}; kept {incomplete_filename}"
-            logging.error(err)
-            database_updater({"errors": err}, job)
-    except (subprocess.CalledProcessError, OSError) as dd_error:
-        err = f"Data rip failed with code: {getattr(dd_error, 'returncode', None)}({dd_error})"
-        logging.error(err)
-        try:
-            os.unlink(incomplete_filename)
-        except OSError:
-            pass
-        args = {"status": JobState.FAILURE.value, "errors": err}
-        database_updater(args, job)
-        moved = True  # nothing worth keeping in raw_path
-    if moved:
-        try:
-            logging.info(f"Trying to remove raw_path: '{raw_path}'")
-            shutil.rmtree(raw_path)
-        except OSError as error:
-            logging.error(f"Error: {error.filename} - {error.strerror}.")
-    return success
-
-
 def set_permissions(directory_to_traverse):
     """
 
@@ -1375,7 +1282,7 @@ def put_track(job, t_no, seconds, aspect, fps, mainfeature, source, filename="",
     :param str aspect: aspect ratio (ie '16:9')
     :param str fps: frames per second:str (-not a float-)
     :param bool mainfeature: If the file is identified as the mainfeature
-    :param str source: Source of information (HandBrake, MakeMKV, abcde)
+    :param str source: Source of information (MakeMKV, abcde)
     :param str filename: filename of track
     :param int chapters: number of chapters in track
     :param int filesize: size of track in bytes
@@ -1429,7 +1336,6 @@ def arm_setup(arm_log: Logger) -> None:
     """
     arm_directories = (
         cfg.arm_config['RAW_PATH'],
-        cfg.arm_config['TRANSCODE_PATH'],
         cfg.arm_config['COMPLETED_PATH'],
         cfg.arm_config['LOGPATH'],
         os.path.join(cfg.arm_config['LOGPATH'], "progress"),
@@ -1737,7 +1643,7 @@ def duplicate_run_check(dev_path):
     Some drives will trigger the udev twice causing 1 disc insert to add 2 jobs\n
     this stops that issue.
 
-    A job that has already ejected and is only transcoding does not hold the
+    A job that has already ejected and is only finishing up (trim, move) does not hold the
     drive, so a new disc may start. A job whose process is gone (crash,
     container restart) is marked failed and its drive released instead of
     blocking the drive forever.
@@ -1782,46 +1688,27 @@ def duplicate_run_check(dev_path):
     raise RipperException(f"Job already running on {dev_path}")
 
 
-def save_disc_poster(final_directory, job):
-    """
-     Use FFMPeg to convert Large Poster if enabled in config
-    :param final_directory: folder to put the poster in
-    :param job: Current Job
-    :return: None
-    """
-    if job.disctype == "dvd" and cfg.arm_config["RIP_POSTER"]:
-        arm_subprocess(["mount", str(job.devpath)])
-        poster = os.path.join(str(final_directory), "poster.png")
-        for name, kind in (("J00___5L.MP2", "NTSC"), ("J00___6L.MP2", "PAL")):
-            source = os.path.join(str(job.mountpoint), "JACKET_P", name)
-            if os.path.isfile(source):
-                logging.info(f"Converting {kind} Poster Image")
-                arm_subprocess(["ffmpeg", "-i", source, poster])
-                break
-        arm_subprocess(["umount", str(job.devpath)])
-
-
-def check_for_dupe_folder(have_dupes, hb_out_path, job):
+def check_for_dupe_folder(have_dupes, out_path, job):
     """
     Check if the folder already exists
      if it exists lets make a new one using random numbers
     :param have_dupes: is this title in the local arm database
-    :param hb_out_path: path to HandBrake out
+    :param out_path: output folder
     :param job: Current job
     :return: Final media directory path
     """
-    if path_exists_ci(hb_out_path) and os.path.isdir(hb_out_path) and dir_is_empty(hb_out_path):
-        logging.info(f"Output directory \"{hb_out_path}\" exists but is empty (left by an earlier "
+    if path_exists_ci(out_path) and os.path.isdir(out_path) and dir_is_empty(out_path):
+        logging.info(f"Output directory \"{out_path}\" exists but is empty (left by an earlier "
                      "job); using it.")
-        return hb_out_path
-    if path_exists_ci(hb_out_path) or make_dir(hb_out_path) is False:
-        logging.info(f"Output directory \"{hb_out_path}\" already exists.")
+        return out_path
+    if path_exists_ci(out_path) or make_dir(out_path) is False:
+        logging.info(f"Output directory \"{out_path}\" already exists.")
         # Only begin ripping if we are allowed to make duplicates
         # Or the successful rip of the disc is not found in our database
         logging.debug(f"Value of ALLOW_DUPLICATES: {cfg.arm_config['ALLOW_DUPLICATES']}")
         logging.debug(f"Value of have_dupes: {have_dupes}")
         if cfg.arm_config["ALLOW_DUPLICATES"] or not have_dupes:
-            hb_out_path = unique_output_dir(hb_out_path, job)
+            out_path = unique_output_dir(out_path, job)
         else:
             # We aren't allowed to rip dupes, notify and exit
             logging.info("Duplicate rips are disabled.")
@@ -1829,8 +1716,8 @@ def check_for_dupe_folder(have_dupes, hb_out_path, job):
                    f"{notify_name(job)} was ripped before. "
                    "Turn on Allow Duplicate Rips in Settings to rip it again.")
             raise notified_exception("Duplicate rips are disabled")
-    logging.info(f"Final Output directory \"{hb_out_path}\"")
-    return hb_out_path
+    logging.info(f"Final Output directory \"{out_path}\"")
+    return out_path
 
 
 def job_dupe_check(job):
@@ -1897,7 +1784,7 @@ def check_for_wait(job):
     Wait for a manual title pick before anything is ripped.\n\n
     With MANUAL_WAIT on, every job (video and music) pauses here for
     MANUAL_WAIT_TIME seconds unless a title was already picked. Nothing
-    creates output folders or starts MakeMKV/HandBrake/abcde before this
+    creates output folders or starts MakeMKV/abcde before this
     returns.
     :param job: Current Job
     :return: None

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 
 from arm.ui.jobs.jobs import format_size, job_type_label, title_with_year, technical_rows  # noqa: E402
 from arm.ui.json_api import (  # noqa: E402
-    calc_process_time, clock_time, display_stage, eta_text, handbrake_eta_seconds, makemkv_step_label,
+    calc_process_time, clock_time, display_stage, eta_text, makemkv_step_label,
 )
 
 
@@ -48,8 +48,6 @@ class TestProgressText(unittest.TestCase):
         self.assertEqual(eta_text(750), "12:30 Left")
         self.assertEqual(eta_text(3723), "1:02:03 Left")
         self.assertEqual(eta_text(None), "")
-        self.assertEqual(handbrake_eta_seconds("00h12m30s"), 750)
-        self.assertIsNone(handbrake_eta_seconds(""))
 
     def test_stage(self):
         self.assertEqual(display_stage("179771688216"), "")

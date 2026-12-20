@@ -5,7 +5,7 @@
     <h2>What ARM Does</h2>
     <p>
         Automatic Ripping Machine watches your disc drives. Insert a disc and ARM works out what it is
-        (Blu-ray, DVD, Audio CD or Data Disc), rips it, names it and files it in your library so Plex,
+        (Blu-ray, DVD or Audio CD), rips it, names it and files it in your library so Plex,
         Jellyfin or Emby can pick it up. Most discs need nothing from you.
     </p>
 
@@ -16,8 +16,8 @@
             movie's official runtime. It only asks you when no title or several titles match (for example a
             theatrical and an extended cut). Home then shows Pick Title with a countdown: choose one, or let
             the countdown run out and ARM uses its own pick.</li>
-        <li><strong>Rip.</strong> The title is copied losslessly. With a movie library share set, a lossless movie
-            is written straight into the library in a hidden <code>.arm-incoming</code> folder (Plex ignores it)
+        <li><strong>Rip.</strong> The title is copied losslessly as an MKV file: the disc's original video and
+            audio, no re-encoding. With a movie library share set, a movie is written straight into the library in a hidden <code>.arm-incoming</code> folder (Plex ignores it)
             and renamed into place when it is done, so there is no slow copy at the end.</li>
         <li><strong>Tidy the tracks.</strong> ARM keeps the best lossless audio track in your language and trims
             subtitles to your choice (by default one full subtitle plus the forced one for foreign dialogue).</li>
@@ -25,14 +25,13 @@
     </ol>
     <p>
         With Whole Disc instead of Main Movie Only, every title is ripped and the bonus features go to an
-        extras folder. If you choose Compressed instead of Lossless, ARM re-encodes the rip into smaller files
-        with the HandBrake preset you pick for DVDs and Blu-rays.
+        extras folder.
     </p>
 
-    <h2>Audio CDs and Data Discs</h2>
+    <h2>Audio CDs</h2>
     <p>
         Audio CDs are named from MusicBrainz (artist, album and track names) and ripped into your music library.
-        Data Discs are copied as they are.
+        Data discs (software, photos, backups) are ejected; ARM only rips movies, TV and audio CDs.
     </p>
 
     <h2>Pages</h2>
@@ -44,8 +43,8 @@
         <dd>Every past job. Search, filter by result, open a job's log or delete old jobs. If a title is wrong,
             open the job and use Title Search or Custom Title to rename it.</dd>
         <dt>Settings</dt>
-        <dd>Start with <a href="rip_profile">Rip Profile</a>: the simple page for everyday choices (lossless or
-            compressed, main movie or whole disc, language, audio and subtitles). The tabs hold everything else:
+        <dd>Start with <a href="rip_profile">Rip Profile</a>: the simple page for everyday choices (main movie or
+            whole disc, language, audio and subtitles). The tabs hold everything else:
             General, Disc Drives, Movie Ripper, CD Ripper, Notifications, Maintenance (backup, restore and
             clearing old jobs) and System Information. Hover over the info icon next to a setting for help.</dd>
         <dt>Profile</dt>

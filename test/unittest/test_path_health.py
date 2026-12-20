@@ -41,13 +41,12 @@ class TestPathHealth(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             rows = media_path_health({
                 "RAW_PATH": tmp,
-                "TRANSCODE_PATH": tmp,
                 "COMPLETED_PATH": "/no/such/completed",
             })
             labels = [row["label"] for row in rows]
-            self.assertEqual(labels, ["Raw", "Transcode", "Completed"])
+            self.assertEqual(labels, ["Raw", "Completed"])
             self.assertTrue(rows[0]["ok"])
-            self.assertFalse(rows[2]["ok"])
+            self.assertFalse(rows[1]["ok"])
 
     def test_ensure_writable_dir_creates(self):
         with tempfile.TemporaryDirectory() as tmp:

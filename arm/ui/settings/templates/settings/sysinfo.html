@@ -96,24 +96,6 @@
                             <br>Path: {{ raw_path }}
                         </li>
                         <li class="list-group-item">
-                            {% if serverutil.storage_transcode_free != 0 %}
-                                <h6 class="progress-label" style="float: left;margin-right: 1em;">Transcode Folder: </h6>
-                                <div class="progress">
-                                    <div class="progress-bar{{ ' bg-danger' if serverutil.storage_transcode_percent > 80 }}"
-                                         role="progressbar"
-                                         style="width: {{ serverutil.storage_transcode_percent }}%;"
-                                         aria-valuenow="{{ serverutil.storage_transcode_percent }}"
-                                         aria-valuemin="0"
-                                         aria-valuemax="100">{{ serverutil.storage_transcode_percent }}%
-                                    </div>
-                                </div>
-                                <br> Free Space: {{ serverutil.storage_transcode_free }} GB
-                            {% else %}
-                                Transcode Folder: Not Available
-                            {% endif %}
-                            <br>Path: {{ arm_path }}
-                        </li>
-                        <li class="list-group-item">
                             {% if serverutil.storage_completed_free != 0 %}
                                 <h6 class="progress-label" style="float: left;margin-right: 1em;">Completed Folder: </h6>
                                 <div class="progress">
@@ -149,58 +131,6 @@
                     </ul>
                 </div>
             </div>
-        </div>
-        <div class="row">
-            <div class="col pt-3"></div>
-            <div class="col pt-3" id="sys-hw-transcode">
-                <div class="card mx-auto">
-                    <div class="card-header text-center">
-                        <strong>Hardware Transcoding Support</strong>
-                    </div>
-                    <ul class="list-group list-group-flush">
-                        {% if stats['hw_support'].get('skipped') %}
-                        <li class="list-group-item text-center">
-                            Not checked because Skip Transcoding is on.
-                        </li>
-                        {% else %}
-                        <!-- INTEL -->
-                        <li class="list-group-item text-center">
-                            Intel QuickSync: {% if stats['hw_support']['intel'] %}
-                            {{ status_badge('yes') }}
-                        {% else %}
-                            {{ status_badge('no') }}
-                            <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target="_blank" rel="noopener">
-                                {{ info_icon(title="Get help from the wiki") }}</a>
-                        {% endif %}
-                        </li>
-                        <!-- NVIDIA -->
-                        <li class="list-group-item text-center">
-                            Nvidia NVENC: {% if stats['hw_support']['nvidia'] %}
-                            {{ status_badge('yes') }}
-                        {% else %}
-                            {{ status_badge('no') }}
-                            <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target="_blank" rel="noopener">
-                                {{ info_icon(title="Get help from the wiki") }}</a>
-                        {% endif %}
-                        </li>
-                        <!-- AMD -->
-                        <li class="list-group-item text-center">
-                            AMD VCN: {% if stats['hw_support']['amd'] %}
-                            {{ status_badge('yes') }}
-                        {% else %}
-                            {{ status_badge('no') }}
-                            <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target="_blank" rel="noopener">
-                                {{ info_icon(title="Get help from the wiki") }}</a>
-                        {% endif %}
-                        </li>
-                        {% endif %}
-                    </ul>
-                </div>
-            </div>
-            <div class="col pt-3"></div>
         </div>
     </div>
 {% endblock %}

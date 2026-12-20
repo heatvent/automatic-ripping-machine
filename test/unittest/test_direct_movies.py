@@ -11,10 +11,9 @@ import arm.config.config as cfg  # noqa: E402
 from arm.ripper import utils  # noqa: E402
 
 
-def make_job(video_type="movie", skip=True, method="mkv", completed="/completed"):
+def make_job(video_type="movie", method="mkv", completed="/completed"):
     return SimpleNamespace(video_type=video_type, stage="123",
-                           config=SimpleNamespace(SKIP_TRANSCODE=skip, RIPMETHOD=method,
-                                                  COMPLETED_PATH=completed))
+                           config=SimpleNamespace(RIPMETHOD=method, COMPLETED_PATH=completed))
 
 
 class TestMoviesPath(unittest.TestCase):
@@ -55,10 +54,10 @@ class TestMoviesPath(unittest.TestCase):
         with a, b:
             self.assertIsNone(utils.movies_path())
 
-    def test_direct_rip_only_for_lossless_mkv_movies(self):
+    def test_direct_rip_only_for_mkv_movies(self):
         a, b = self.patch(self.share, "cifs")
         with a, b:
-            self.assertIsNone(utils.direct_raw_base(make_job(skip=False)))
+            self.assertIsNotNone(utils.direct_raw_base(make_job()))
             self.assertIsNone(utils.direct_raw_base(make_job(video_type="series")))
             self.assertIsNone(utils.direct_raw_base(make_job(method="backup")))
 

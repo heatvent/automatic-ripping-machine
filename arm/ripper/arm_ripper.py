@@ -1,5 +1,6 @@
-""" Main file for running DVDs/Blu-rays/CDs/data ?
-It would help clear up main and make things easier to find
+""" Rip a DVD or Blu-ray: MakeMKV (lossless) -> subtitle trim -> library folder.
+
+ARM keeps the lossless MKV as the final file; there is no transcode step.
 """
 import sys
 import os
@@ -13,81 +14,46 @@ if find_spec("arm") is None:
     sys.path.append(str(Path(__file__).parents[2]))
 
 import arm.config.config as cfg  # noqa E402
-from arm.ripper import utils, makemkv, handbrake, ffmpeg, mkv_trim  # noqa E402
-from arm.ui import app, db, constants  # noqa E402
+from arm.ripper import utils, makemkv, mkv_trim  # noqa E402
+from arm.ui import db, constants  # noqa E402
 from arm.models.job import JobState  # noqa E402
 
 
 def rip_visual_media(have_dupes, job, logfile, protection):
     """
-    Main ripping function for dvd and Blu-rays, movies or series
+    Rip a DVD or Blu-ray (movie or series) with MakeMKV and file it in the library.
     \n
     :param have_dupes: Does this disc already exist in the database
     :param job: Current job
-    :param logfile: Current logfile
-    :param protection: Does the disc have 99 track protection
+    :param logfile: Current logfile (unused; kept for the caller)
+    :param protection: Does the disc have 99 track protection (unused; MakeMKV handles it)
     :return: None
     """
     # Fix the sub-folder type - (movie|tv|unknown)
     type_sub_folder = utils.convert_job_type(job.video_type)
     # Fix the job title - Title (Year) | Title
     job_title = utils.fix_job_title(job)
-
-    # We need to check/construct the final path, and the transcode path
-    transcode_out_path = os.path.join(job.config.TRANSCODE_PATH, type_sub_folder, job_title)
     final_directory = os.path.join(utils.completed_dir(job.config, job.video_type), job_title)
-
-    # Check folders for already ripped jobs -> creates folder
-    transcode_out_path = utils.check_for_dupe_folder(have_dupes, transcode_out_path, job)
-    # If dupes rips is disabled this might kill the run
+    # If duplicate rips are disabled this might stop the run
     final_directory = utils.check_for_dupe_folder(have_dupes, final_directory, job)
-
-    # Update the job.path with the final directory
     utils.database_updater({'path': final_directory}, job)
-    # Save poster image from disc if enabled
-    utils.save_disc_poster(final_directory, job)
 
-    logging.info(f"Processing files to: {transcode_out_path}")
-    makemkv_out_path = None
-    transcode_in_path = str(job.devpath)
-    # Do we need to use MakeMKV - Blu-rays, protected dvd's, and dvd with mainfeature off
-    use_make_mkv = rip_with_mkv(job, protection)
-    logging.debug(f"Using MakeMKV: [{use_make_mkv}]")
-    if use_make_mkv:
-        logging.info("************* Ripping disc with MakeMKV *************")
-        # Run MakeMKV and get path to output
-        job.status = JobState.VIDEO_RIPPING.value
-        db.session.commit()
-        try:
-            makemkv_out_path = makemkv.makemkv(job)
-        except Exception as mkv_error:  # noqa: E722
-            raise utils.RipperException("Error while running MakeMKV") from mkv_error
+    logging.info("************* Ripping disc with MakeMKV *************")
+    job.status = JobState.VIDEO_RIPPING.value
+    db.session.commit()
+    try:
+        rip_path = makemkv.makemkv(job)
+    except Exception as mkv_error:  # noqa: E722
+        raise utils.RipperException("Error while running MakeMKV") from mkv_error
 
-        if job.config.NOTIFY_RIP:
-            if job.config.SKIP_TRANSCODE:
-                ripped_body = f"{utils.notify_name(job)} is ripped. Finishing up."
-            else:
-                ripped_body = f"{utils.notify_name(job)} is ripped. Compressing it now."
-            utils.notify(job, constants.NOTIFY_DISC_RIPPED, ripped_body)
-        logging.info("************* Ripping with MakeMKV completed *************")
-        # point HB/FFMPEG to the path MakeMKV ripped to
-        transcode_in_path = makemkv_out_path
-        # Disc is on disk now; free the tray before transcode/move/post-processing.
-        logging.info("MakeMKV finished; ejecting disc so the drive can accept the next job.")
-        job.eject()
-        logging.info("Drive released; transcode and post-processing continue without occupying the tray.")
-        if job.config.SKIP_TRANSCODE:
-            # Lossless: keep only the wanted subtitles (MakeMKV keeps every one in the language)
-            mkv_trim.trim_folder(makemkv_out_path, cfg.arm_config)
-    # Begin transcoding section - only transcode if skip_transcode is false
-    start_transcode(job, logfile, transcode_in_path, transcode_out_path, protection)
-
-    # --------------- POST PROCESSING ---------------
-    # If ripped with MakeMKV remove the 'out' folder and set the raw as the output
-    logging.debug(f"Transcode status: [{job.config.SKIP_TRANSCODE}] and MakeMKV Status: [{use_make_mkv}]")
-    if job.config.SKIP_TRANSCODE and use_make_mkv:
-        utils.delete_raw_files([transcode_out_path])
-        transcode_out_path = transcode_in_path
+    if job.config.NOTIFY_RIP:
+        utils.notify(job, constants.NOTIFY_DISC_RIPPED, f"{utils.notify_name(job)} is ripped. Finishing up.")
+    logging.info("************* Ripping with MakeMKV completed *************")
+    # The disc is on disk now; free the tray before the trim and the move.
+    logging.info("MakeMKV finished; ejecting disc so the drive can accept the next job.")
+    job.eject()
+    # Keep only the wanted subtitles (MakeMKV keeps every one in the language)
+    mkv_trim.trim_folder(rip_path, cfg.arm_config)
 
     # Update final path if user has set a custom/manual title
     logging.debug(f"Job title status: [{job.title_manual}]")
@@ -97,95 +63,31 @@ def rip_visual_media(have_dupes, job, logfile, protection):
         if (new_type_folder, new_title) == (type_sub_folder, job_title):
             logging.info("Manual title gives the same folder name; keeping the output folder.")
         else:
-            # Never delete the old folder: move what is in it (poster) and
-            # remove it only when empty. The new name gets the same
-            # duplicate-folder check as the original one.
+            # Never delete the old folder: move what is in it and remove it
+            # only when empty. The new name gets the same duplicate check.
             new_directory = utils.unique_output_dir(
                 os.path.join(utils.completed_dir(job.config, job.video_type), new_title), job
             )
             utils.relocate_dir_contents(final_directory, new_directory)
             final_directory = new_directory
-            # Update the job.path with the final directory
             utils.database_updater({'path': final_directory}, job)
 
     # Move to final folder
-    move_files_post(transcode_out_path, job)
-    # Movie the movie poster if we have one - no longer needed, now handled by save_movie_poster
-    utils.move_movie_poster(final_directory, transcode_out_path)
+    move_files_post(rip_path, job)
     # Scan Emby if arm.yaml requires it
     utils.scan_emby()
     # Set permissions if arm.yaml requires it
     utils.set_permissions(final_directory)
-    # If set in the arm.yaml remove the raw files
-    # (kept when any file could not be moved to the completed folder)
-    utils.delete_raw_files([transcode_in_path, transcode_out_path, makemkv_out_path], job=job)
+    # Remove the rip folder (kept when any file could not be moved)
+    utils.delete_raw_files([rip_path], job=job)
     # report errors if any
     notify_exit(job)
     logging.info("************* ARM processing complete *************")
 
 
-def start_transcode(job, logfile, raw_in_path, transcode_out_path, protection):
-    """
-    This checks if transcoding is enabled for the job and then passes it off to the correct
-    transcoding function, first if handbrake or ffmpegshould be used, then how it should be ripped\n
-    :param raw_in_path: HandBrake in path (makeMKV_out_path|/dev/sr0)
-    :param transcode_out_path: Path HandBrake should put the files (transcode_path)
-    :param job: Current job
-    :param logfile: Current logfile
-    :param protection: If disc has 99 track protection
-    :return: None
-    """
-    if job.config.SKIP_TRANSCODE:
-        logging.info("Transcoding is disabled, skipping transcode")
-        return None
-
-    # HandBrake/FFmpeg sleep_check sets waiting_transcode, then transcoding.
-    if job.config.USE_FFMPEG:
-        logging.info("************* Starting Transcode With FFMPEG *************")
-        # If it was ripped with MakeMKV or we are doing a mkv rip then run the ffmpeg_mkv function
-        if rip_with_mkv(job, protection) and job.config.RIPMETHOD == "mkv":
-            logging.debug(f"ffmpeg_mkv: {raw_in_path}, {transcode_out_path}")
-            ffmpeg.ffmpeg_mkv(raw_in_path, transcode_out_path, job)
-        # Otherwise if it is a movie and mainfeature is enabled then run ffmpeg_main_feature
-        elif job.video_type == "movie" and job.config.MAINFEATURE and job.hasnicetitle:
-            logging.debug(f"ffmpeg_main_feature: {raw_in_path}, {transcode_out_path}")
-            ffmpeg.ffmpeg_main_feature(raw_in_path, transcode_out_path, job)
-            db.session.commit()
-        # Finally if it is a series or mainfeature is disabled run ffmpeg_all to transcode all tracks
-        else:
-            logging.debug(f"ffmpeg_all: {raw_in_path}, {transcode_out_path}")
-            ffmpeg.ffmpeg_all(raw_in_path, transcode_out_path, job)
-            db.session.commit()
-        logging.info("************* Finished Transcode With FFMPEG *************")
-        return True
-
-    elif not job.config.USE_FFMPEG:
-        logging.info("************* Starting Transcode With HandBrake *************")
-        # If it was ripped with MakeMKV or we are doing a mkv rip then run the handbrake_mkv function
-        if rip_with_mkv(job, protection) and job.config.RIPMETHOD == "mkv":
-            logging.debug(f"handbrake_mkv: {raw_in_path}, {transcode_out_path}, {logfile}")
-            handbrake.handbrake_mkv(raw_in_path, transcode_out_path, logfile, job)
-        # Otherwise if it is a movie and mainfeature is enabled then run handbrake_main_feature
-        elif job.video_type == "movie" and job.config.MAINFEATURE and job.hasnicetitle:
-            logging.debug(f"handbrake_main_feature: {raw_in_path}, {transcode_out_path}, {logfile}")
-            handbrake.handbrake_main_feature(raw_in_path, transcode_out_path, logfile, job)
-            db.session.commit()
-        # Finally if it is a series or mainfeature is disabled run handbrake_all to transcode all tracks
-        else:
-            logging.debug(f"handbrake_all: {raw_in_path}, {transcode_out_path}, {logfile}")
-            handbrake.handbrake_all(raw_in_path, transcode_out_path, logfile, job)
-            db.session.commit()
-        logging.info("************* Finished Transcode With HandBrake *************")
-        return True
-    else:
-        logging.info("Invalid transcoding option selected. Skipping transcode."
-                     "Set USE_FFMPEG with valid boolean value fix error")
-        return None
-
-
 def notify_exit(job):
     """
-    Notify post transcoding - ARM finished\n
+    Notify that ARM finished\n
     Includes any errors
     :param job: current job
     :return: None
@@ -198,65 +100,36 @@ def notify_exit(job):
             utils.notify(job, constants.NOTIFY_RIP_ERRORS,
                          f"{utils.notify_name(job)} finished with problems. "
                          "Check the job on the Home page.")
-            logging.info(f"Transcoding completed with errors: {errlist}")
+            logging.info(f"Finished with errors: {errlist}")
         else:
             utils.notify(job, constants.NOTIFY_RIP_COMPLETE,
                          f"{utils.notify_name(job)} is ready in your library.")
 
 
-def move_files_post(transcode_out_path, job):
+def move_files_post(rip_path, job):
     """
-    Logic for moving files post transcoding\n
+    Move the ripped files into the library\n
     if series move all to 1 folder\n
-    if movie check what source we got them from, for MakeMKV use skip_transcode_movie, so we can check filesize\n
-    :param transcode_out_path: This should either be the RAW_PATH from MakeMKV, /dev/srX or TRANSCODE_PATH
+    a movie with several files: the biggest is the main title (file_movie_tracks)\n
+    :param rip_path: folder MakeMKV ripped to
     :param job: current job
     :return: None
     """
     tracks = job.tracks.filter_by(ripped=True)  # .order_by(job.tracks.length.desc())
     if job.video_type == "series":
         for track in tracks:
-            utils.move_files(transcode_out_path, track.filename, job, False)
+            utils.move_files(rip_path, track.filename, job, False)
     else:
         for track in tracks:
             if tracks.count() == 1:
-                utils.move_files(transcode_out_path, track.filename, job, True)
+                utils.move_files(rip_path, track.filename, job, True)
             else:
-                # If source is MakeMKV we know the mainfeature will be wrong let skip_transcode_movie handle it
-                if track.source == "MakeMKV":
-                    skip_transcode_movie(os.listdir(transcode_out_path), job, transcode_out_path)
-                    break
-                # If HandBrake was used we can pass track.main_feature
-                utils.move_files(transcode_out_path, track.filename, job, track.main_feature)
+                # MakeMKV names do not say which is the main title: the biggest file is
+                file_movie_tracks(os.listdir(rip_path), job, rip_path)
+                break
 
 
-def rip_with_mkv(current_job, protection=0):
-    """
-    Test to check if title was or should be ripped by MakeMKV\n
-    :param current_job: current job
-    :param protection: If the disc have 99 track protection
-    :return: Bool
-    """
-    mkv_ripped = False
-    # Rip bluray
-    if current_job.disctype == "bluray":
-        mkv_ripped = True
-    # Rip dvd with mode: mkv and mainfeature: false
-    if current_job.disctype == "dvd" and (not current_job.config.MAINFEATURE and current_job.config.RIPMETHOD == "mkv"):
-        mkv_ripped = True
-    # Rip dvds with skip transcode
-    if current_job.disctype == "dvd" and current_job.config.SKIP_TRANSCODE:
-        mkv_ripped = True
-    # If dvd has 99 protection force MakeMKV to be used
-    if protection and current_job.disctype == "dvd":
-        mkv_ripped = True
-    # if backup_dvd, always use mkv
-    if current_job.config.RIPMETHOD == "backup_dvd":
-        mkv_ripped = True
-    return mkv_ripped
-
-
-def skip_transcode_movie(files, job, raw_path):
+def file_movie_tracks(files, job, raw_path):
     """
     Only ran if job is a movie - find the largest file use it as mainfeature\n
     Move everything else to extras folder\n

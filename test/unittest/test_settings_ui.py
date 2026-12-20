@@ -88,7 +88,7 @@ class TestSettingMeta(unittest.TestCase):
         settings = {
             "ARM_NAME": "lab",
             "RIPMETHOD": "mkv",
-            "HB_PRESET_DVD": "HQ",
+            "MKV_LANG": "eng",
             "UNIDENTIFIED_EJECT": "true",
             "CUSTOM_EXTRA": "1",
         }
@@ -96,7 +96,7 @@ class TestSettingMeta(unittest.TestCase):
         titles = [title for _, title, _ in groups]
         self.assertIn("Identity", titles)
         self.assertIn("Ripping", titles)
-        self.assertIn("HandBrake", titles)
+        self.assertNotIn("HandBrake", titles)
         other = [keys for group_id, _, keys in groups if group_id == "other"]
         self.assertEqual(other, [["CUSTOM_EXTRA"]])
         all_keys = [key for _, _, keys in groups for key in keys]
@@ -185,10 +185,6 @@ class TestSettingMeta(unittest.TestCase):
             "MINLENGTH": "600",
             "MANUAL_WAIT": "true",
             "RIPMETHOD": "mkv",
-            "SKIP_TRANSCODE": "true",
-            "USE_FFMPEG": "false",
-            "MAX_CONCURRENT_TRANSCODES": "1",
-            "HB_PRESET_DVD": "HQ",
             "GET_AUDIO_TITLE": "musicbrainz",
             "CUSTOM_EXTRA": "1",
         }
@@ -196,15 +192,9 @@ class TestSettingMeta(unittest.TestCase):
         titles = [title for _, title, _ in pages["ripper"]]
         self.assertIn("Identify", titles)
         self.assertIn("Titles to Rip", titles)
-        self.assertIn("Transcode", titles)
-        self.assertIn("HandBrake", titles)
-        self.assertIn("FFmpeg", titles)
         self.assertIn("Job Flow", titles)
-        by_id = {group_id: keys for group_id, _, keys in pages["ripper"]}
-        self.assertEqual(by_id["transcode"], ["SKIP_TRANSCODE", "MAX_CONCURRENT_TRANSCODES"])
-        self.assertIn("HB_PRESET_DVD", by_id["handbrake"])
-        self.assertNotIn("USE_FFMPEG", by_id["transcode"])
-        self.assertEqual(by_id["ffmpeg"][0], "USE_FFMPEG")
+        for gone in ("Transcode", "HandBrake", "FFmpeg"):
+            self.assertNotIn(gone, titles)
         ripper_keys = [key for _, _, keys in pages["ripper"] for key in keys]
         self.assertNotIn("GET_AUDIO_TITLE", ripper_keys)
         self.assertIn("CUSTOM_EXTRA", ripper_keys)
@@ -243,7 +233,7 @@ class TestSettingMeta(unittest.TestCase):
         self.assertEqual(setting_label("MKV_LANG"), "Language")
         self.assertEqual(setting_label("MKV_INCLUDE_CORE"), "Include HD Core")
         self.assertEqual(setting_label("MAINFEATURE"), "Main Movie Only")
-        pages_main = page_setting_groups({"MAINFEATURE": "true", "HB_PRESET_DVD": "HQ"})
+        pages_main = page_setting_groups({"MAINFEATURE": "true"})
         ripper_keys_main = [key for _, _, keys in pages_main["ripper"] for key in keys]
         self.assertIn("MAINFEATURE", ripper_keys_main)
         errors = validate_ripper_form({"MKV_LANG": "xx", "MKV_AUDIO": "best"})
@@ -256,14 +246,14 @@ class TestSettingMeta(unittest.TestCase):
             "MINLENGTH": "800",
             "MAXLENGTH": "100",
             "RIPMETHOD": "nope",
-            "SKIP_TRANSCODE": "maybe",
+            "AUTO_EJECT": "maybe",
             "LOGLIFE": "3",
         })
         self.assertIn("WEBSERVER_PORT", errors)
         self.assertIn("CHMOD_VALUE", errors)
         self.assertIn("MAXLENGTH", errors)
         self.assertIn("RIPMETHOD", errors)
-        self.assertIn("SKIP_TRANSCODE", errors)
+        self.assertIn("AUTO_EJECT", errors)
         self.assertNotIn("LOGLIFE", errors)
 
     def test_ripper_validation_accepts_good_values(self):
@@ -273,7 +263,7 @@ class TestSettingMeta(unittest.TestCase):
             "MINLENGTH": "600",
             "MAXLENGTH": "99999",
             "RIPMETHOD": "mkv",
-            "SKIP_TRANSCODE": "true",
+            "AUTO_EJECT": "true",
             "MKV_LANG": "eng",
             "MKV_VIDEO": "all",
             "MKV_AUDIO": "best",

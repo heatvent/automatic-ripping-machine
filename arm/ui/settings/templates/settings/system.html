@@ -5,7 +5,6 @@
             <a href="#sys-cpu">System</a>
             <a href="#sys-memory">System Memory</a>
             <a href="#sys-storage">Storage</a>
-            <a href="#sys-hw-transcode">Hardware Transcoding</a>
         </nav>
         <section class="system-section" id="software-versions">
             <h5>Software Versions</h5>
@@ -37,7 +36,7 @@
             </div>
         </section>
         <p class="text-muted">
-            Live CPU, memory, storage, and hardware compression support on this machine.
+            Live CPU, memory and storage on this machine.
             <form method="post" action="/updatesysinfo" class="d-inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-link p-0 align-baseline">Refresh</button>

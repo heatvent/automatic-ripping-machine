@@ -6,12 +6,10 @@ Old /notificationview URLs redirect here.
 import platform
 import importlib
 import re
-import shlex
 import subprocess
 from datetime import datetime
 import os
 import tempfile
-import time
 
 import sqlalchemy
 
@@ -22,7 +20,6 @@ from flask import render_template, request, flash, \
 
 import arm.ui.utils as ui_utils
 from arm.config.path_health import media_path_health
-from arm.ripper.ProcessHandler import arm_subprocess
 from arm.ui import app, db, security
 from arm.models.job import Job, status_label
 from arm.models.system_drives import SystemDrives
@@ -144,7 +141,6 @@ def _system_page_context():
              'no_failed_jobs': failed_rips,
              'total_rips': total_rips,
              'updated': ui_utils.git_check_updates(local_git_hash),
-             'hw_support': check_hw_transcode_support(),
              'machine_ip': ui_utils.format_machine_ip(),
              }
 
@@ -158,7 +154,6 @@ def _system_page_context():
         'stats': stats,
         'server': server,
         'serverutil': serverutil,
-        'arm_path': cfg.arm_config['TRANSCODE_PATH'],
         'media_path': cfg.arm_config['COMPLETED_PATH'],
         'raw_path': cfg.arm_config['RAW_PATH'],
         'path_health': media_path_health(cfg.arm_config),
@@ -240,65 +235,6 @@ def notificationview_redirect():
     return redirect_to_settings_tab("notifications")
 
 
-_HW_TRANSCODE_CACHE = {"ts": 0.0, "status": None}
-_HW_TRANSCODE_CACHE_TTL = 3600
-
-
-def check_hw_transcode_support():
-    """Probe HandBrake once an hour for NVENC / QSV / VCN.
-
-    SKIP_TRANSCODE skips the probe entirely. Result is cached in-process.
-    """
-    if yaml_is_true(cfg.arm_config.get("SKIP_TRANSCODE")):
-        return {"nvidia": False, "intel": False, "amd": False, "skipped": True}
-
-    now = time.time()
-    cached = _HW_TRANSCODE_CACHE["status"]
-    if cached is not None and (now - _HW_TRANSCODE_CACHE["ts"]) < _HW_TRANSCODE_CACHE_TTL:
-        return cached
-
-    handbrake = str(cfg.arm_config.get('HANDBRAKE_CLI') or "")
-    hw_support_status = {
-        "nvidia": False,
-        "intel": False,
-        "amd": False,
-        "skipped": False,
-    }
-    if security.command_setting_error(handbrake) is not None:
-        app.logger.warning("HANDBRAKE_CLI is not a plain program name or path; skipping hardware probe")
-        _HW_TRANSCODE_CACHE["status"] = hw_support_status
-        _HW_TRANSCODE_CACHE["ts"] = now
-        return hw_support_status
-    try:
-        cmd = ["nice"] + shlex.split(handbrake)
-    except ValueError:
-        cmd = ["nice", handbrake]
-
-    app.logger.debug(f"Sending command: {cmd}")
-    try:
-        hand_brake_output = arm_subprocess(cmd, check=True)
-
-        # NVENC
-        if re.search(r'nvenc: version ([0-9\\.]+) is available', str(hand_brake_output)):
-            app.logger.info("NVENC supported!")
-            hw_support_status["nvidia"] = True
-        # Intel QuickSync
-        if re.search(r'qsv:\sis(.*?)available\son', str(hand_brake_output)):
-            app.logger.info("Intel QuickSync supported!")
-            hw_support_status["intel"] = True
-        # AMD VCN
-        if re.search(r'vcn:\sis(.*?)available\son', str(hand_brake_output)):
-            app.logger.info("AMD VCN supported!")
-            hw_support_status["amd"] = True
-        app.logger.info("Handbrake call successful")
-        app.logger.debug(hand_brake_output)
-    except (subprocess.CalledProcessError, OSError):
-        pass
-    _HW_TRANSCODE_CACHE["status"] = hw_support_status
-    _HW_TRANSCODE_CACHE["ts"] = now
-    return hw_support_status
-
-
 def validate_program_settings(form_data):
     """Check settings that name programs/scripts or config files.
 
@@ -311,9 +247,7 @@ def validate_program_settings(form_data):
         current = "" if cfg.arm_config.get(key) is None else str(cfg.arm_config.get(key)).strip()
         if value == current:
             continue
-        if key in security.COMMAND_SETTING_KEYS:
-            error = security.command_setting_error(value)
-        elif key in security.SCRIPT_SETTING_KEYS:
+        if key in security.SCRIPT_SETTING_KEYS:
             error = security.script_setting_error(value)
         elif key == "ABCDE_CONFIG_FILE":
             error = security.abcde_path_error(value, cfg.arm_config_path)
@@ -864,21 +798,6 @@ def update_sysinfo():
     return redirect_to_settings_tab("sysinfo")
 
 
-def _rip_profile_presets():
-    """HandBrake preset groups for the Rip Profile page (current values kept)."""
-    groups = profile_utils.handbrake_presets(
-        cfg.arm_config.get("HANDBRAKE_CLI"),
-        arm_subprocess,
-        security.command_setting_error,
-    )
-    names = profile_utils.preset_names(groups)
-    current = [str(cfg.arm_config.get(key) or "") for key in ("HB_PRESET_DVD", "HB_PRESET_BD")]
-    extra = [value for value in dict.fromkeys(current) if value and value not in names]
-    if extra:
-        groups = [("Current", extra)] + list(groups)
-    return groups
-
-
 @route_settings.route('/rip_profile', methods=['GET', 'POST'])
 @login_required
 def rip_profile():
@@ -890,7 +809,6 @@ def rip_profile():
     """
     form = RipProfileForm()
     read_only = is_read_only(cfg.arm_config_path)
-    preset_groups = _rip_profile_presets()
 
     if request.method == "POST":
         if not form.validate_on_submit():
@@ -899,9 +817,7 @@ def rip_profile():
         if read_only:
             flash("The settings file is read-only, so the Rip Profile cannot be saved.", "danger")
             return redirect(url_for("route_settings.rip_profile"))
-        updates, errors = profile_utils.updates_from_form(
-            request.form, cfg.arm_config, profile_utils.preset_names(preset_groups)
-        )
+        updates, errors = profile_utils.updates_from_form(request.form, cfg.arm_config)
         if errors:
             for message in errors.values():
                 flash(message, "danger")
@@ -942,5 +858,4 @@ def rip_profile():
                            profile=profile,
                            summary=profile_utils.profile_summary(profile),
                            languages=profile_utils.language_choices(),
-                           preset_groups=preset_groups,
                            read_only=read_only)

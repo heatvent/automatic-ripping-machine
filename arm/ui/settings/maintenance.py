@@ -145,9 +145,6 @@ def _validate_yaml_member(path, label, require_mapping=True):
 def _validate_arm_yaml(path):
     import arm.config.config as cfg
     loaded = _validate_yaml_member(path, "arm.yaml")
-    for key in security.COMMAND_SETTING_KEYS:
-        if key in loaded and security.command_setting_error(loaded.get(key), check_exists=False):
-            raise BackupError(f"The backup arm.yaml has an unsafe {key} value.")
     for key in security.SCRIPT_SETTING_KEYS:
         value = loaded.get(key)
         if value and security.script_setting_error(value, check_exists=False):
@@ -210,7 +207,7 @@ def restore_backup_zip(zip_source, extracted_dir):
     stats = job_stats()
     if stats["unfinished"]:
         raise BackupError(
-            "Restore is blocked while a rip or transcode is running."
+            "Restore is blocked while a rip is running."
         )
     _manifest, extracted = extract_backup_zip(zip_source, extracted_dir)
     validate_backup_members(extracted)

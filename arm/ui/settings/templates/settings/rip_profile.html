@@ -12,7 +12,6 @@
             font-size: 1rem;
             padding: 0.75rem 1rem;
         }
-        .rip-profile .preset-row { margin-left: 1.5rem; }
     </style>
     <div class="container" style="max-width: initial!important;">
         <div class="row">
@@ -24,7 +23,8 @@
                            href="{{ url_for('route_settings.settings') }}#ripper">All Settings</a>
                     </div>
                     <p class="settings-section-note">
-                        The everyday choices for movie and TV discs. Everything else is under All Settings.
+                        The everyday choices for movie and TV discs. ARM keeps the disc's original video as a
+                        lossless MKV file. Everything else is under All Settings.
                     </p>
 
                     <div class="alert alert-info profile-summary" role="status">
@@ -40,40 +40,6 @@
                         {{ form.hidden_tag() }}
                         <input type="hidden" name="checkboxes_present" value="1">
                         <fieldset {% if read_only %}disabled{% endif %}>
-
-                        <section class="settings-section">
-                            <h5>Video</h5>
-                            <div class="custom-control custom-radio">
-                                <input type="radio" class="custom-control-input" id="videoLossless" name="video"
-                                       value="lossless"{% if profile.lossless %} checked{% endif %}>
-                                <label class="custom-control-label" for="videoLossless">Lossless</label>
-                            </div>
-                            <p class="choice-help">Keep the disc's original video and audio as an MKV file. Large files, no quality loss.</p>
-                            <div class="custom-control custom-radio">
-                                <input type="radio" class="custom-control-input" id="videoCompressed" name="video"
-                                       value="compressed"{% if not profile.lossless %} checked{% endif %}>
-                                <label class="custom-control-label" for="videoCompressed">Compressed</label>
-                            </div>
-                            <p class="choice-help">Re-encode into smaller files using the presets below.</p>
-                            <div id="presetRows" class="preset-row">
-                                {% for field, label, current in (('preset_dvd', 'DVD Preset', profile.preset_dvd), ('preset_bd', 'Blu-ray Preset', profile.preset_bd)) %}
-                                <div class="form-group mb-2">
-                                    <label for="{{ field }}" class="mb-1">{{ label }}</label>
-                                    <select class="form-control custom-select" id="{{ field }}" name="{{ field }}"
-                                            {% if profile.lossless %}disabled{% endif %}>
-                                        {% for group_title, names in preset_groups %}
-                                        <optgroup label="{{ group_title }}">
-                                            {% for name in names %}
-                                            <option value="{{ name }}"{% if name == current %} selected{% endif %}>{{ name }}</option>
-                                            {% endfor %}
-                                        </optgroup>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                {% endfor %}
-                                <p class="choice-help ml-0">Standard HandBrake presets. "HQ … Surround" keeps surround sound.</p>
-                            </div>
-                        </section>
 
                         <section class="settings-section">
                             <h5>What to Rip</h5>
@@ -176,25 +142,13 @@
             }
 
             function update() {
-                const lossless = checked("video") === "lossless";
-                form.querySelectorAll("#presetRows select").forEach(function (sel) {
-                    sel.disabled = lossless || form.querySelector("fieldset").disabled;
-                });
                 if (new URLSearchParams(new FormData(form)).toString() === initialState) {
                     summary.textContent = initialSummary;
                     return;
                 }
                 const langSel = document.getElementById("lang");
                 const lang = langSel.options[langSel.selectedIndex].text;
-                const parts = [];
-                if (lossless) {
-                    parts.push("Lossless MKV");
-                } else {
-                    const dvd = document.getElementById("preset_dvd").value || "Default Preset";
-                    const bd = document.getElementById("preset_bd").value || "Default Preset";
-                    parts.push(dvd === bd ? "Compressed (" + dvd + ")"
-                        : "Compressed (DVD: " + dvd + ", Blu-ray: " + bd + ")");
-                }
+                const parts = ["Lossless MKV"];
                 parts.push(checked("scope") === "whole" ? "Whole Disc (Extras to Extras Folder)" : "Main Movie");
                 const audio = checked("audio");
                 if (audio === "best") {

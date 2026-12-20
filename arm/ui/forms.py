@@ -37,14 +37,10 @@ class SettingsForm(FlaskForm):
               - /settings"""
     MANUAL_WAIT = StringField('MANUAL_WAIT', validators=[Optional()])
     DATE_FORMAT = StringField('DATE_FORMAT', validators=[Optional()])
-    HB_PRESET_DVD = StringField('HB_PRESET_DVD', validators=[Optional()])
-    HB_PRESET_BD = StringField('HB_PRESET_BD', validators=[Optional()])
-    HANDBRAKE_CLI = StringField('HANDBRAKE_CLI', validators=[Optional()])
     DBFILE = StringField('DBFILE', validators=[Optional()])
     LOGPATH = StringField('LOGPATH', validators=[Optional()])
     INSTALLPATH = StringField('INSTALLPATH', validators=[Optional()])
     RAW_PATH = StringField('RAW_PATH', validators=[Optional()])
-    TRANSCODE_PATH = StringField('TRANSCODE_PATH', validators=[Optional()])
     COMPLETED_PATH = StringField('COMPLETED_PATH', validators=[Optional()])
     submit = SubmitField('Submit')
 

@@ -36,7 +36,9 @@ cur_cfg = _load_config(arm_config_path)
 # Load template config
 arm_config = _load_config(os.path.join(cur_cfg["INSTALLPATH"], "setup/arm.yaml"))
 
-# Update the template config with the user's values
+# Update the template config with the user's values (minus settings ARM dropped)
+for removed_key in config_utils.REMOVED_SETTING_KEYS:
+    cur_cfg.pop(removed_key, None)
 arm_config.update(cur_cfg)
 apply_selection_defaults(arm_config)
 

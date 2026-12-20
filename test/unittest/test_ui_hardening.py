@@ -194,12 +194,12 @@ class TestTitleInput(unittest.TestCase):
 
 
 class TestProgramSettings(unittest.TestCase):
-    def test_command_setting(self):
-        self.assertIsNone(security.command_setting_error("HandBrakeCLI"))
-        self.assertIsNotNone(security.command_setting_error("HandBrakeCLI; rm -rf /"))
-        self.assertIsNotNone(security.command_setting_error("$(id)"))
-        self.assertIsNotNone(security.command_setting_error("/no/such/binary"))
-        self.assertIsNone(security.command_setting_error("/bin/sh"))
+    def test_script_setting(self):
+        self.assertIsNone(security.script_setting_error(""))
+        self.assertIsNotNone(security.script_setting_error("/tmp/x; rm -rf /"))
+        self.assertIsNotNone(security.script_setting_error("$(id)"))
+        self.assertIsNotNone(security.script_setting_error("/no/such/script.sh"))
+        self.assertIsNone(security.script_setting_error("/bin/sh"))
 
     def test_abcde_path(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -314,7 +314,7 @@ class TestRestoreValidation(unittest.TestCase):
             with self.assertRaises(BackupError):
                 maintenance._validate_yaml_member(path, "arm.yaml")
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("HANDBRAKE_CLI: 'nice; reboot'\n")
+                handle.write("BASH_SCRIPT: '/tmp/x; reboot'\n")
             with self.assertRaises(BackupError):
                 maintenance._validate_arm_yaml(path)
 

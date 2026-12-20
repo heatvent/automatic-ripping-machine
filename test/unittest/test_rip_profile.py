@@ -14,12 +14,7 @@ from arm.ui import app  # noqa: E402
 from arm.ui import routes  # noqa: E402,F401  (registers app error handlers)
 from arm.ui.settings import rip_profile as rp  # noqa: E402
 
-PRESETS = {"HQ 720p30 Surround", "HQ 1080p30 Surround", "Fast 1080p30"}
-
 BASE_CONFIG = {
-    "SKIP_TRANSCODE": True,
-    "HB_PRESET_DVD": "HQ 720p30 Surround",
-    "HB_PRESET_BD": "HQ 1080p30 Surround",
     "MAINFEATURE": True,
     "MKV_LANG": "eng",
     "MKV_AUDIO": "best",
@@ -28,7 +23,6 @@ BASE_CONFIG = {
 }
 
 FULL_FORM = {
-    "video": "lossless",
     "scope": "main",
     "audio": "best",
     "lang": "eng",
@@ -41,7 +35,6 @@ FULL_FORM = {
 class TestProfileFromConfig(unittest.TestCase):
     def test_reads_owner_profile(self):
         profile = rp.profile_from_config(BASE_CONFIG)
-        self.assertTrue(profile["lossless"])
         self.assertTrue(profile["main_feature"])
         self.assertEqual(profile["audio"], "best")
         self.assertEqual(profile["lang"], "eng")
@@ -64,8 +57,7 @@ class TestProfileFromConfig(unittest.TestCase):
                              (forced, full, advanced), value)
 
     def test_string_booleans_and_missing_keys(self):
-        profile = rp.profile_from_config({"SKIP_TRANSCODE": "false", "MAINFEATURE": "false"})
-        self.assertFalse(profile["lossless"])
+        profile = rp.profile_from_config({"MAINFEATURE": "false"})
         self.assertFalse(profile["main_feature"])
         self.assertEqual(profile["lang"], "eng")
         self.assertEqual(profile["audio"], "best")
@@ -82,20 +74,18 @@ class TestProfileFromConfig(unittest.TestCase):
             summary,
             "Lossless MKV · Main Movie · Best English Lossless Audio · English Forced + Full Subtitles",
         )
-        compressed = rp.profile_summary(rp.profile_from_config(dict(
-            BASE_CONFIG, SKIP_TRANSCODE=False, MAINFEATURE=False, MKV_AUDIO="all",
+        whole = rp.profile_summary(rp.profile_from_config(dict(
+            BASE_CONFIG, MAINFEATURE=False, MKV_AUDIO="all",
             MKV_SUBTITLES="forced", MKV_EXCLUDE_COMMENTARY=False)))
-        self.assertIn("Compressed (DVD: HQ 720p30 Surround, Blu-ray: HQ 1080p30 Surround)", compressed)
-        self.assertIn("Whole Disc (Extras to Extras Folder)", compressed)
-        self.assertIn("All English Audio Tracks", compressed)
-        self.assertIn("English Forced Subtitles Only", compressed)
-        self.assertIn("Commentary Kept", compressed)
+        self.assertTrue(whole.startswith("Lossless MKV · Whole Disc (Extras to Extras Folder)"))
+        self.assertIn("All English Audio Tracks", whole)
+        self.assertIn("English Forced Subtitles Only", whole)
+        self.assertIn("Commentary Kept", whole)
+        # Old transcode settings no longer change the summary
+        self.assertEqual(rp.profile_summary(rp.profile_from_config(dict(BASE_CONFIG, SKIP_TRANSCODE=False))),
+                         summary)
 
     def test_summary_plain_words(self):
-        same = rp.profile_summary(rp.profile_from_config(dict(
-            BASE_CONFIG, SKIP_TRANSCODE=False,
-            HB_PRESET_DVD="HQ 1080p30 Surround", HB_PRESET_BD="HQ 1080p30 Surround")))
-        self.assertTrue(same.startswith("Compressed (HQ 1080p30 Surround) · "))
         odd = rp.profile_summary(rp.profile_from_config(dict(
             BASE_CONFIG, MKV_AUDIO="besttrack", MKV_SUBTITLES="one_plus_forced_sdh")))
         self.assertIn("English Audio (Custom Setting)", odd)
@@ -110,12 +100,12 @@ class TestProfileFromConfig(unittest.TestCase):
 
 class TestUpdatesFromForm(unittest.TestCase):
     def updates(self, form, config=None):
-        return rp.updates_from_form(form, config or BASE_CONFIG, PRESETS)
+        return rp.updates_from_form(form, config or BASE_CONFIG)
 
     def test_full_form_maps_to_keys(self):
         updates, errors = self.updates(FULL_FORM)
         self.assertEqual(errors, {})
-        self.assertEqual(updates["SKIP_TRANSCODE"], "true")
+        self.assertNotIn("SKIP_TRANSCODE", updates)
         self.assertEqual(updates["MAINFEATURE"], "true")
         self.assertEqual(updates["MKV_AUDIO"], "best")
         self.assertEqual(updates["MKV_LANG"], "eng")
@@ -148,63 +138,30 @@ class TestUpdatesFromForm(unittest.TestCase):
             updates, _ = self.updates(form, dict(BASE_CONFIG, MKV_SUBTITLES="none" if forced or full else "one"))
             self.assertEqual(updates["MKV_SUBTITLES"], value)
 
-    def test_compressed_whole_disc_all_audio_keep_commentary(self):
-        form = dict(FULL_FORM, video="compressed", scope="whole", audio="all", lang="fre",
-                    preset_dvd="Fast 1080p30", preset_bd="HQ 1080p30 Surround", keep_commentary="1")
+    def test_whole_disc_all_audio_keep_commentary(self):
+        form = dict(FULL_FORM, scope="whole", audio="all", lang="fre", keep_commentary="1",
+                    video="compressed", preset_dvd="Fast 1080p30")
         updates, errors = self.updates(form)
         self.assertEqual(errors, {})
-        self.assertEqual(updates["SKIP_TRANSCODE"], "false")
         self.assertEqual(updates["MAINFEATURE"], "false")
         self.assertEqual(updates["MKV_AUDIO"], "all")
         self.assertEqual(updates["MKV_LANG"], "fre")
-        self.assertEqual(updates["HB_PRESET_DVD"], "Fast 1080p30")
-        self.assertNotIn("HB_PRESET_BD", updates)  # unchanged
+        # Old video/preset fields are ignored
+        for key in ("SKIP_TRANSCODE", "HB_PRESET_DVD"):
+            self.assertNotIn(key, updates)
         self.assertEqual(updates["MKV_EXCLUDE_COMMENTARY"], "false")
 
     def test_bad_values_rejected(self):
-        form = dict(FULL_FORM, video="x", scope="y", audio="none", lang="e n",
-                    preset_dvd="$(reboot)")
+        form = dict(FULL_FORM, scope="y", audio="none", lang="e n")
         updates, errors = self.updates(form)
-        self.assertEqual(set(errors), {"video", "scope", "audio", "lang", "preset_dvd"})
-        for key in ("SKIP_TRANSCODE", "MAINFEATURE", "MKV_AUDIO", "MKV_LANG", "HB_PRESET_DVD"):
+        self.assertEqual(set(errors), {"scope", "audio", "lang"})
+        for key in ("MAINFEATURE", "MKV_AUDIO", "MKV_LANG"):
             self.assertNotIn(key, updates)
 
     def test_missing_sections_leave_keys_alone(self):
         updates, errors = self.updates({})
         self.assertEqual((updates, errors), ({}, {}))
 
-    def test_parse_preset_list(self):
-        output = (
-            "Cannot load libnvidia-encode.so.1\n"
-            "General/\n"
-            "    Fast 1080p30\n"
-            "        H.264 video (up to 1080p30) and AAC stereo audio, in an MP4\n"
-            "        container.\n"
-            "    HQ 1080p30 Surround\n"
-            "Matroska/\n"
-            "    H.265 MKV 1080p30\n"
-            "HandBrake has exited.\n"
-        )
-        self.assertEqual(rp.parse_preset_list(output), [
-            ("General", ["Fast 1080p30", "HQ 1080p30 Surround"]),
-            ("Matroska", ["H.265 MKV 1080p30"]),
-        ])
-
-    def test_presets_fall_back_to_static_list(self):
-        rp._PRESET_CACHE.update(ts=0.0, groups=None)
-        try:
-            groups = rp.handbrake_presets("HandBrakeCLI", lambda cmd: None, lambda value: None)
-            self.assertIn("HQ 1080p30 Surround", rp.preset_names(groups))
-            rp._PRESET_CACHE.update(ts=0.0, groups=None)
-            calls = []
-            rp.handbrake_presets("bad;cmd", lambda cmd: calls.append(cmd), lambda value: "not a program")
-            self.assertEqual(calls, [])
-        finally:
-            rp._PRESET_CACHE.update(ts=0.0, groups=None)
-
-
-@patch("arm.ui.settings.rip_profile.handbrake_presets",
-       return_value=[("General", sorted(PRESETS))])
 class TestRipProfileRoute(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
@@ -230,63 +187,62 @@ class TestRipProfileRoute(unittest.TestCase):
         self.assertIsNotNone(match)
         return match.group(1)
 
-    def test_get_renders(self, _presets):
+    def test_get_renders(self):
         response = self.client.get("/rip_profile")
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertIn("Rip Profile", html)
-        self.assertIn('name="video"', html)
+        self.assertNotIn('name="video"', html)
+        self.assertNotIn("preset_dvd", html)
         self.assertIn('name="subs_forced"', html)
         self.assertIn("Rip Profile:", html)
         self.assertIn("All Settings", html)
 
-    def test_settings_page_links_to_profile(self, _presets):
+    def test_settings_page_links_to_profile(self):
         path = os.path.join(os.path.dirname(__file__),
                             "../../arm/ui/settings/templates/settings/settings.html")
         with open(os.path.abspath(path), encoding="utf-8") as handle:
             self.assertIn("route_settings.rip_profile", handle.read())
 
-    def test_template_has_no_safe_filter(self, _presets):
+    def test_template_has_no_safe_filter(self):
         path = os.path.join(os.path.dirname(__file__),
                             "../../arm/ui/settings/templates/settings/rip_profile.html")
         with open(os.path.abspath(path), encoding="utf-8") as handle:
             self.assertNotIn("|safe", handle.read().replace(" ", ""))
 
     @patch("arm.ui.utils.write_arm_yaml")
-    def test_post_without_csrf_rejected(self, write, _presets):
-        response = self.client.post("/rip_profile", data=dict(FULL_FORM, video="compressed"))
+    def test_post_without_csrf_rejected(self, write):
+        response = self.client.post("/rip_profile", data=dict(FULL_FORM, scope="whole"))
         self.assertEqual(response.status_code, 400)
         write.assert_not_called()
 
     @patch("arm.ui.settings.settings.apply_default_selection", return_value="sel")
     @patch("arm.ui.settings.settings.is_read_only", return_value=False)
     @patch("arm.ui.utils.write_arm_yaml")
-    def test_post_writes_keys(self, write, _ro, apply_sel, _presets):
+    def test_post_writes_keys(self, write, _ro, apply_sel):
         token = self._token()
-        form = dict(FULL_FORM, csrf_token=token, video="compressed", scope="whole",
-                    audio="all", lang="ger", preset_dvd="Fast 1080p30",
-                    preset_bd="HQ 1080p30 Surround", keep_commentary="1")
+        form = dict(FULL_FORM, csrf_token=token, scope="whole",
+                    audio="all", lang="ger", keep_commentary="1")
         form.pop("subs_full")
         response = self.client.post("/rip_profile", data=form)
         self.assertEqual(response.status_code, 302, response.get_data(as_text=True)[:500])
         write.assert_called_once()
         written = yaml.safe_load(write.call_args[0][0])
-        self.assertIs(written["SKIP_TRANSCODE"], False)
         self.assertIs(written["MAINFEATURE"], False)
         self.assertEqual(written["MKV_AUDIO"], "all")
         self.assertEqual(written["MKV_LANG"], "ger")
         self.assertEqual(written["MKV_SUBTITLES"], "forced")
         self.assertIs(written["MKV_EXCLUDE_COMMENTARY"], False)
-        self.assertEqual(written["HB_PRESET_DVD"], "Fast 1080p30")
+        self.assertNotIn("HB_PRESET_DVD", written)
         self.assertNotIn("csrf_token", written)
         self.assertNotIn("checkboxes_present", written)
         apply_sel.assert_called_once()
 
     @patch("arm.ui.settings.settings.is_read_only", return_value=False)
     @patch("arm.ui.utils.write_arm_yaml")
-    def test_post_bad_preset_not_written(self, write, _ro, _presets):
+    def test_post_bad_value_not_written(self, write, _ro):
         token = self._token()
-        form = dict(FULL_FORM, csrf_token=token, video="compressed", preset_dvd="--evil")
+        form = dict(FULL_FORM, csrf_token=token, audio="--evil")
         response = self.client.post("/rip_profile", data=form)
         self.assertEqual(response.status_code, 302)
         write.assert_not_called()

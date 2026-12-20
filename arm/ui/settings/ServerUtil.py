@@ -19,8 +19,6 @@ class ServerUtil():
     # Hard drive space
     storage_raw_free = 0
     storage_raw_percent = 0.0
-    storage_transcode_free = 0
-    storage_transcode_percent = 0.0
     storage_completed_free = 0
     storage_completed_percent = 0.0
 
@@ -33,8 +31,6 @@ class ServerUtil():
         self.get_memory()
         self.storage_raw_free, self.storage_raw_percent = \
             self.get_disk_space(cfg.arm_config['RAW_PATH'])
-        self.storage_transcode_free, self.storage_transcode_percent = \
-            self.get_disk_space(cfg.arm_config['TRANSCODE_PATH'])
         self.storage_completed_free, self.storage_completed_percent = \
             self.get_disk_space(cfg.arm_config['COMPLETED_PATH'])
 

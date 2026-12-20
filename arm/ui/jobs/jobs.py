@@ -19,7 +19,6 @@ from arm.models.job import Job, JobState
 import arm.config.config as cfg
 from arm.config.config_utils import display_date_format
 from arm.ui.forms import TitleSearchForm, ChangeParamsForm, TrackFormDynamic
-from arm.ui.workflow import movie_pipeline, music_pipeline
 from arm.ui.settings import rip_profile as rip_profile_utils
 
 route_jobs = Blueprint('route_jobs', __name__,
@@ -330,7 +329,6 @@ def jobdetail():
         album = music_brainz.release_details_for_ui(job.crc_id, job.arm_version)
         extra_facts = _album_facts(job, album)
         job.background = None
-        pipeline = music_pipeline()
         profile_line = "Audio CD · Album From MusicBrainz · All Tracks to the Music Folder"
     else:
         search_results = ui_utils.metadata_selector("get_details", job.title, job.year, job.imdb_id)
@@ -339,18 +337,10 @@ def jobdetail():
             job.background = search_results.get("background_url")
             extra_facts = _omdb_facts(search_results)
         cfg_job = job.config
-        pipeline = movie_pipeline({
-            "SKIP_TRANSCODE": getattr(cfg_job, "SKIP_TRANSCODE", cfg.arm_config.get("SKIP_TRANSCODE")),
-            "MAINFEATURE": getattr(cfg_job, "MAINFEATURE", cfg.arm_config.get("MAINFEATURE")),
-            "RIPMETHOD": getattr(cfg_job, "RIPMETHOD", cfg.arm_config.get("RIPMETHOD")),
-            "MKV_LANG": cfg.arm_config.get("MKV_LANG"),
-            "USE_FFMPEG": getattr(cfg_job, "USE_FFMPEG", cfg.arm_config.get("USE_FFMPEG")),
-        })
         job_settings = dict(cfg.arm_config)
-        for key in ("SKIP_TRANSCODE", "MAINFEATURE"):
-            value = getattr(cfg_job, key, None)
-            if value is not None:
-                job_settings[key] = value
+        value = getattr(cfg_job, "MAINFEATURE", None)
+        if value is not None:
+            job_settings["MAINFEATURE"] = value
         profile_line = rip_profile_utils.profile_summary(rip_profile_utils.profile_from_config(job_settings))
 
     date_format = display_date_format(cfg.arm_config)
@@ -366,7 +356,6 @@ def jobdetail():
                            is_music=is_music,
                            plot=plot,
                            extra_facts=extra_facts,
-                           pipeline=pipeline,
                            format_track_length=format_track_length,
                            manual_edit=manual_edit,
                            form=track_form,

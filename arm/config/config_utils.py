@@ -77,11 +77,21 @@ HIDDEN_SETTING_KEYS = frozenset({
     "RIPMETHOD_BR",
 })
 
+# Settings ARM no longer uses (transcoding and data discs were removed).
+# They are dropped from arm.yaml the next time it is loaded.
+REMOVED_SETTING_KEYS = frozenset({
+    "SKIP_TRANSCODE", "TRANSCODE_PATH", "MAX_CONCURRENT_TRANSCODES",
+    "HB_PRESET_DVD", "HB_PRESET_BD", "HB_ARGS_DVD", "HB_ARGS_BD",
+    "HANDBRAKE_CLI", "HANDBRAKE_LOCAL", "DEST_EXT",
+    "USE_FFMPEG", "FFMPEG_CLI", "FFMPEG_LOCAL", "FFMPEG_PRE_FILE_ARGS", "FFMPEG_POST_FILE_ARGS",
+    "DATA_RIP_PARAMETERS", "RIP_POSTER",
+})
+
 BOOLEAN_SETTING_KEYS = frozenset({
-    "PREVENT_99", "ARM_CHECK_UDF", "DISABLE_LOGIN", "SKIP_TRANSCODE",
-    "MANUAL_WAIT", "ALLOW_DUPLICATES", "RIP_POSTER", "AUTO_EJECT",
+    "PREVENT_99", "ARM_CHECK_UDF", "DISABLE_LOGIN",
+    "MANUAL_WAIT", "ALLOW_DUPLICATES", "AUTO_EJECT",
     "SET_MEDIA_PERMISSIONS", "SET_MEDIA_OWNER", "DELRAWFILES",
-    "USE_FFMPEG", "MAINFEATURE", "EMBY_REFRESH", "NOTIFY_RIP",
+    "MAINFEATURE", "EMBY_REFRESH", "NOTIFY_RIP",
     "NOTIFY_TRANSCODE", "NOTIFY_JOBID", "GET_VIDEO_TITLE",
     "MKV_INCLUDE_CORE", "MKV_EXCLUDE_COMMENTARY",
 })
@@ -111,10 +121,6 @@ ENUM_SETTING_CHOICES = {
     "GET_AUDIO_TITLE": (
         ("musicbrainz", "MusicBrainz"),
         ("none", "None"),
-    ),
-    "DEST_EXT": (
-        ("mkv", "MKV"),
-        ("mp4", "MP4"),
     ),
     "MKV_LANG": (
         ("eng", "English"),
@@ -230,7 +236,6 @@ def arm_yaml_check_groups(comments, key):
                       'WEBSERVER_IP': "\n" + comments['ARM_CFG_GROUPS']['WEB_SERVER'],
                       'SET_MEDIA_PERMISSIONS': "\n" + comments['ARM_CFG_GROUPS']['FILE_PERMS'],
                       'RIPMETHOD': "\n" + comments['ARM_CFG_GROUPS']['MAKE_MKV'],
-                      'HB_PRESET_DVD': "\n" + comments['ARM_CFG_GROUPS']['HANDBRAKE'],
                       'EMBY_REFRESH': "\n" + comments['ARM_CFG_GROUPS']['EMBY']
                                       + "\n" + comments['ARM_CFG_GROUPS']['EMBY_ADDITIONAL'],
                       'NOTIFY_RIP': "\n" + comments['ARM_CFG_GROUPS']['NOTIFY_PERMS'],

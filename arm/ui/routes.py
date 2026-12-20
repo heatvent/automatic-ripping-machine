@@ -162,7 +162,6 @@ def setup():
     #     return redirect("/")
     # dir0 = Path(PurePath(cfg.arm_config['DBFILE']).parent)
     # dir1 = Path(cfg.arm_config['RAW_PATH'])
-    # dir2 = Path(cfg.arm_config['TRANSCODE_PATH'])
     # dir3 = Path(cfg.arm_config['COMPLETED_PATH'])
     # dir4 = Path(cfg.arm_config['LOGPATH'])
     # arm_directories = [dir0, dir1, dir2, dir3, dir4]

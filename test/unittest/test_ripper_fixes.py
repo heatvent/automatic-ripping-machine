@@ -3,7 +3,6 @@ release, file moves, abcde clean-up, quoting, filenames, migrations)."""
 import datetime
 import importlib.util
 import os
-import shlex
 import sys
 import tempfile
 import unittest
@@ -15,7 +14,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 import arm.config.config as cfg  # noqa: E402
 from arm.models.job import JobState, lsdvd_disc_title  # noqa: E402
 from arm.ripper import music_brainz, utils  # noqa: E402
-from arm.ripper.handbrake import build_handbrake_command  # noqa: E402
 from arm.title_format import clean_for_filename  # noqa: E402
 
 
@@ -343,20 +341,6 @@ class TestMovesKeepRawFiles(unittest.TestCase):
 
 
 class TestQuoting(unittest.TestCase):
-    def test_handbrake_quotes_preset_and_log(self):
-        with patch.dict(cfg.arm_config, {"HANDBRAKE_CLI": "HandBrakeCLI"}):
-            cmd = build_handbrake_command("/raw/a b.mkv", "/out/x$(id).mkv",
-                                          'My "Preset"; rm -rf /', "--subtitle scan",
-                                          "/logs/disc; touch x.log", track_number=3)
-        words = shlex.split(cmd)
-        self.assertIn('My "Preset"; rm -rf /', words)
-        self.assertIn("/logs/disc; touch x.log", words)
-        self.assertIn("/out/x$(id).mkv", words)
-
-    def test_data_rip_command_is_a_list(self):
-        cmd = utils.data_rip_command("/dev/sr0", "/raw/My Disc; rm/x.part", "bs=1M conv=noerror")
-        self.assertEqual(cmd, ["dd", "if=/dev/sr0", "of=/raw/My Disc; rm/x.part", "bs=1M", "conv=noerror"])
-
     @patch("arm.models.job.subprocess.run")
     def test_lsdvd_title_without_shell(self, mock_run):
         mock_run.return_value = SimpleNamespace(stdout=b"Disc Title: MY_MOVIE\nTitle: 01\n")
@@ -366,20 +350,6 @@ class TestQuoting(unittest.TestCase):
     @patch("arm.models.job.subprocess.run", side_effect=OSError("no lsdvd"))
     def test_lsdvd_failure_is_blank(self, _run):
         self.assertEqual(lsdvd_disc_title("/dev/sr0"), "")
-
-    @patch("arm.ripper.utils.arm_subprocess")
-    def test_disc_poster_uses_argument_lists(self, mock_sub):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "JACKET_P"))
-            open(os.path.join(tmp, "JACKET_P", "J00___6L.MP2"), "w").close()
-            job = SimpleNamespace(disctype="dvd", devpath="/dev/sr0", mountpoint=tmp)
-            with patch.dict(cfg.arm_config, {"RIP_POSTER": True}):
-                utils.save_disc_poster('/out/"; reboot; "', job)
-        calls = [c.args[0] for c in mock_sub.call_args_list]
-        self.assertTrue(all(isinstance(c, list) for c in calls))
-        self.assertIn(["ffmpeg", "-i", os.path.join(tmp, "JACKET_P", "J00___6L.MP2"),
-                       '/out/"; reboot; "/poster.png'], calls)
-
 
 class TestFilenames(unittest.TestCase):
     def test_trailing_dots_and_spaces(self):
@@ -403,16 +373,6 @@ class TestFilenames(unittest.TestCase):
 
     def test_blank_fallback_kept(self):
         self.assertEqual(clean_for_filename("...", fallback=""), "")
-
-
-class TestEnsureOutputDir(unittest.TestCase):
-    def test_chmod_refusal_does_not_abort(self):
-        from arm.ripper import ffmpeg
-        with tempfile.TemporaryDirectory() as tmp:
-            target = os.path.join(tmp, "out")
-            with patch("arm.ripper.ffmpeg.os.chmod", side_effect=PermissionError("hgfs")):
-                ffmpeg._ensure_output_dir(target)
-            self.assertTrue(os.path.isdir(target))
 
 
 class TestDropNotificationsMigration(unittest.TestCase):

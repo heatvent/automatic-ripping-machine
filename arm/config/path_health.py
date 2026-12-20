@@ -8,10 +8,9 @@ import os
 
 import psutil
 
-MEDIA_PATH_KEYS = ("RAW_PATH", "TRANSCODE_PATH", "COMPLETED_PATH")
+MEDIA_PATH_KEYS = ("RAW_PATH", "COMPLETED_PATH")
 PATH_LABELS = {
     "RAW_PATH": "Raw",
-    "TRANSCODE_PATH": "Transcode",
     "COMPLETED_PATH": "Completed",
     "LOGPATH": "Logs",
 }

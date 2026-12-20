@@ -73,15 +73,13 @@ def log_arm_params(job):
         logging.info(f"{key}: {str(getattr(job, key))}")
     logging.info("******************* End of ARM variables *******************")
     logging.info("******************* Logging config parameters *******************")
-    for key in ("SKIP_TRANSCODE", "MAINFEATURE", "MAIN_TITLE_PICK", "MAIN_TITLE_ASK_SECONDS",
+    for key in ("MAINFEATURE", "MAIN_TITLE_PICK", "MAIN_TITLE_ASK_SECONDS",
                 "MINLENGTH", "MAXLENGTH",
                 "VIDEOTYPE", "MANUAL_WAIT", "MANUAL_WAIT_TIME", "RIPMETHOD",
-                "MKV_ARGS", "DELRAWFILES", "HB_PRESET_DVD", "HB_PRESET_BD",
-                "HB_ARGS_DVD", "HB_ARGS_BD",                 "FFMPEG_CLI", "FFMPEG_LOCAL", "USE_FFMPEG",
-                "FFMPEG_PRE_FILE_ARGS", "FFMPEG_POST_FILE_ARGS", "RAW_PATH", "TRANSCODE_PATH",
+                "MKV_ARGS", "DELRAWFILES", "RAW_PATH",
                 "COMPLETED_PATH", "EXTRAS_SUB", "EMBY_REFRESH", "EMBY_SERVER",
                 "EMBY_PORT", "NOTIFY_RIP", "NOTIFY_TRANSCODE",
-                "MAX_CONCURRENT_TRANSCODES", "MAX_CONCURRENT_MAKEMKVINFO",
+                "MAX_CONCURRENT_MAKEMKVINFO",
                 "MKV_LANG", "MKV_VIDEO", "MKV_AUDIO", "MKV_INCLUDE_CORE",
                 "MKV_EXCLUDE_COMMENTARY", "MKV_SUBTITLES"):
         logging.info(f"{key.lower()}: {str(cfg.arm_config.get(key, '<not given>'))}")
@@ -121,10 +119,23 @@ def _already_notified(error):
     return False
 
 
+def skip_data_disc(job):
+    """ARM does not copy data discs: eject and say why."""
+    logging.info("Disc identified as a data disc. ARM only rips movies, TV and audio CDs; ejecting.")
+    job.status = JobState.FAILURE.value
+    job.errors = constants.DATA_DISC_NOTE
+    db.session.commit()
+    job.eject()
+    utils.notify(job, constants.NOTIFY_DATA_DISC, constants.DATA_DISC_NOTE)
+
+
 def main():
     """main disc processing function"""
     logging.info("Starting Disc identification")
     identify.identify(job)
+    if job.disctype == "data":
+        skip_data_disc(job)
+        return
     if job.disctype == "music" and music_brainz.needs_identification(job):
         # The first lookup (during log setup) failed or was busy: retry with
         # back-off before the manual wait so the UI shows the album.
@@ -162,24 +173,6 @@ def main():
         else:
             logging.critical("Music rip failed.  See previous errors.  Exiting. ")
             job.status = JobState.FAILURE.value
-            db.session.commit()
-            job.eject()
-
-    # Type: Data
-    elif job.disctype == "data":
-        logging.info("Disc identified as data")
-        if utils.rip_data(job):
-            job.eject()
-            utils.notify(job, constants.NOTIFY_RIP_COMPLETE,
-                         f"The data disc {utils.notify_name(job)} is copied."
-                         if job.label else "The data disc is copied.")
-            job.status = JobState.SUCCESS.value
-            db.session.commit()
-        else:
-            logging.critical("Data rip failed.  See previous errors.  Exiting.")
-            job.status = JobState.FAILURE.value
-            if not job.errors:
-                job.errors = "Data rip failed"
             db.session.commit()
             job.eject()
 

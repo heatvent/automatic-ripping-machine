@@ -133,7 +133,8 @@ class TestSettingTypes(unittest.TestCase):
 
     def test_hidden_and_boolean_keys(self):
         self.assertIn("UNIDENTIFIED_EJECT", HIDDEN_SETTING_KEYS)
-        self.assertIn("SKIP_TRANSCODE", BOOLEAN_SETTING_KEYS)
+        self.assertIn("AUTO_EJECT", BOOLEAN_SETTING_KEYS)
+        self.assertNotIn("SKIP_TRANSCODE", BOOLEAN_SETTING_KEYS)
         self.assertIn("GET_VIDEO_TITLE", BOOLEAN_SETTING_KEYS)
         self.assertNotIn("RIPMETHOD", BOOLEAN_SETTING_KEYS)
 
@@ -147,21 +148,6 @@ class TestForkVersionCheck(unittest.TestCase):
         from arm.ui.utils import git_check_version
         local, remote = git_check_version()
         self.assertEqual(local, remote)
-
-
-class TestFfprobeNoShell(unittest.TestCase):
-    @patch("arm.ripper.ffmpeg.subprocess.check_output")
-    def test_probe_source_does_not_use_shell(self, mock_check_output):
-        mock_check_output.return_value = b"{}"
-        from arm.ripper.ffmpeg import probe_source
-
-        probe_source("/tmp/Disc Title.mkv")
-
-        args, kwargs = mock_check_output.call_args
-        self.assertIsInstance(args[0], list)
-        self.assertEqual(args[0][0], "ffprobe")
-        self.assertIn("/tmp/Disc Title.mkv", args[0])
-        self.assertFalse(kwargs.get("shell", False))
 
 
 class TestMachineIp(unittest.TestCase):

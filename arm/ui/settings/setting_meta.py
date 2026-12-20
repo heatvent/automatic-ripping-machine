@@ -17,7 +17,6 @@ SETTING_LABELS = {
     "GET_VIDEO_TITLE": "Look Up Video Titles",
     "ARM_API_KEY": "ARM Title API Key",
     "DISABLE_LOGIN": "Disable Sign-In",
-    "SKIP_TRANSCODE": "Skip Transcoding",
     "VIDEOTYPE": "Video Type",
     "MINLENGTH": "Minimum Title Length (Seconds)",
     "MAXLENGTH": "Maximum Title Length (Seconds)",
@@ -26,16 +25,12 @@ SETTING_LABELS = {
     "DATE_FORMAT": "Date Format",
     "CLOCK_FORMAT": "Clock Format",
     "ALLOW_DUPLICATES": "Allow Duplicate Rips",
-    "MAX_CONCURRENT_TRANSCODES": "Max Concurrent Transcodes",
     "MAX_CONCURRENT_MAKEMKVINFO": "Max Discs Identified at Once",
-    "DATA_RIP_PARAMETERS": "Data Disc Extra Arguments",
     "METADATA_PROVIDER": "Metadata Provider",
     "GET_AUDIO_TITLE": "CD Title Source",
-    "RIP_POSTER": "Rip DVD Jacket Poster",
     "AUTO_EJECT": "Eject When Finished",
     "ABCDE_CONFIG_FILE": "CD Ripper Config File",
     "RAW_PATH": "Raw Rip Folder",
-    "TRANSCODE_PATH": "Transcode Folder",
     "COMPLETED_PATH": "Completed Folder",
     "MOVIES_PATH": "Movie Library Share",
     "EXTRAS_SUB": "Extras Subfolder Name",
@@ -62,21 +57,9 @@ SETTING_LABELS = {
     "MKV_SUBTITLES": "Subtitles",
     "MKV_ARGS": "Extra Arguments",
     "DELRAWFILES": "Delete Temporary Rip Files",
-    "HB_PRESET_DVD": "DVD Preset",
-    "HB_PRESET_BD": "Blu-ray Preset",
-    "DEST_EXT": "Output File Type",
-    "HANDBRAKE_CLI": "HandBrake Program",
-    "HANDBRAKE_LOCAL": "Local HandBrake Program",
-    "FFMPEG_PRE_FILE_ARGS": "Arguments Before Input",
-    "FFMPEG_POST_FILE_ARGS": "Arguments After Input",
-    "FFMPEG_CLI": "FFmpeg Program",
-    "FFMPEG_LOCAL": "Local FFmpeg Program",
-    "USE_FFMPEG": "Use FFmpeg Instead of HandBrake",
     "MAINFEATURE": "Main Movie Only",
     "MAIN_TITLE_PICK": "Main Title Pick",
     "MAIN_TITLE_ASK_SECONDS": "Ask Which Version (Seconds)",
-    "HB_ARGS_DVD": "Extra DVD Arguments",
-    "HB_ARGS_BD": "Extra Blu-ray Arguments",
     "EMBY_REFRESH": "Refresh Emby Library",
     "EMBY_SERVER": "Emby Server",
     "EMBY_PORT": "Emby Port",
@@ -88,7 +71,7 @@ SETTING_LABELS = {
     "EMBY_PASSWORD": "Emby Password Hash",
     "EMBY_API_KEY": "Emby API Key",
     "NOTIFY_RIP": "Notify When Rip Finishes",
-    "NOTIFY_TRANSCODE": "Notify When Transcode Finishes",
+    "NOTIFY_TRANSCODE": "Notify When Job Finishes",
     "NOTIFY_JOBID": "Include Job ID",
     "PB_KEY": "Pushbullet Key",
     "IFTTT_KEY": "IFTTT Key",
@@ -135,20 +118,9 @@ SETTING_GROUP_INTROS = {
     "rip": (
         "The disc is copied losslessly to MKV files. The tray ejects when this finishes."
     ),
-    "transcode": (
-        "Skip Transcoding keeps the lossless rip as the final file and does not compress it. "
-        "Max Concurrent Transcodes limits how many compressions run at once."
-    ),
-    "handbrake": (
-        "Used when Skip Transcoding is No and Use FFmpeg Instead of HandBrake is No."
-    ),
-    "ffmpeg": (
-        "Used only when Use FFmpeg Instead of HandBrake is Yes. Experimental. "
-        "Max Concurrent Transcodes still limits how many run at once."
-    ),
     "copy": (
-        "Where finished rips go. Keep the Raw Rip Folder and Transcode Folder on a local disk; "
-        "the Completed Folder and Movie Library Share can be network shares."
+        "Where finished rips go. Movies are ripped straight into the Movie Library Share; "
+        "other discs use the Raw Rip Folder first, then the Completed Folder."
     ),
 }
 
@@ -160,26 +132,15 @@ RIPPER_SETTING_GROUPS = (
     ("tracks", "Titles to Rip", (
         "MINLENGTH", "MAXLENGTH", "MAINFEATURE", "MAIN_TITLE_PICK",
         "MAIN_TITLE_ASK_SECONDS", "PREVENT_99",
-        "ARM_CHECK_UDF", "RIP_POSTER", "DATA_RIP_PARAMETERS",
+        "ARM_CHECK_UDF",
     )),
     ("rip", "Ripping", (
         "RIPMETHOD", "MKV_LANG", "MKV_VIDEO", "MKV_AUDIO",
         "MKV_INCLUDE_CORE", "MKV_EXCLUDE_COMMENTARY", "MKV_SUBTITLES",
         "MAKEMKV_PERMA_KEY", "MKV_ARGS", "MAX_CONCURRENT_MAKEMKVINFO", "DELRAWFILES",
     )),
-    ("transcode", "Transcode", (
-        "SKIP_TRANSCODE", "MAX_CONCURRENT_TRANSCODES",
-    )),
-    ("handbrake", "HandBrake", (
-        "HB_PRESET_DVD", "HB_PRESET_BD", "DEST_EXT",
-        "HB_ARGS_DVD", "HB_ARGS_BD", "HANDBRAKE_CLI", "HANDBRAKE_LOCAL",
-    )),
-    ("ffmpeg", "FFmpeg", (
-        "USE_FFMPEG", "FFMPEG_CLI", "FFMPEG_LOCAL",
-        "FFMPEG_PRE_FILE_ARGS", "FFMPEG_POST_FILE_ARGS",
-    )),
     ("copy", "Copy to Library", (
-        "RAW_PATH", "TRANSCODE_PATH", "COMPLETED_PATH", "MOVIES_PATH", "EXTRAS_SUB",
+        "RAW_PATH", "COMPLETED_PATH", "MOVIES_PATH", "EXTRAS_SUB",
     )),
     ("flow", "Job Flow", (
         "MANUAL_WAIT", "MANUAL_WAIT_TIME", "ALLOW_DUPLICATES", "AUTO_EJECT",
@@ -216,14 +177,14 @@ SETTING_GROUPS = GENERAL_SETTING_GROUPS + RIPPER_SETTING_GROUPS + NOTIFY_SETTING
 CD_RIPPER_YAML_KEYS = frozenset({"ABCDE_CONFIG_FILE", "GET_AUDIO_TITLE"})
 
 NONEMPTY_SETTING_KEYS = frozenset({
-    "DATE_FORMAT", "HB_PRESET_DVD", "HB_PRESET_BD", "HANDBRAKE_CLI",
-    "DBFILE", "LOGPATH", "INSTALLPATH", "RAW_PATH", "TRANSCODE_PATH",
+    "DATE_FORMAT",
+    "DBFILE", "LOGPATH", "INSTALLPATH", "RAW_PATH",
     "COMPLETED_PATH",
 })
 
 INTEGER_SETTING_KEYS = frozenset({
     "MINLENGTH", "MAXLENGTH", "MANUAL_WAIT_TIME", "MAIN_TITLE_ASK_SECONDS",
-    "MAX_CONCURRENT_TRANSCODES", "MAX_CONCURRENT_MAKEMKVINFO",
+    "MAX_CONCURRENT_MAKEMKVINFO",
     "WEBSERVER_PORT", "LOGLIFE", "EMBY_PORT",
 })
 

@@ -241,18 +241,6 @@ def eta_text(seconds):
         return ""
 
 
-_HB_ETA_RE = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
-
-
-def handbrake_eta_seconds(text):
-    """Seconds from HandBrake's "00h12m30s" ETA, or None."""
-    match = _HB_ETA_RE.match(str(text or "").strip())
-    if not match or not any(match.groups()):
-        return None
-    hours, minutes, seconds = (int(part or 0) for part in match.groups())
-    return hours * 3600 + minutes * 60 + seconds
-
-
 # MakeMKV progress captions (PRGC) in plain words. Anything not listed is left out.
 _MAKEMKV_STEPS = (
     ("saving", "Saving"),
@@ -308,7 +296,7 @@ def drive_display_name(devpath, job_id=None):
 
 def process_logfile(logfile, job, job_results):
     """
-        Decide if we need to process HandBrake or MakeMKV
+        Read progress from the MakeMKV or abcde log
         :param logfile: the logfile for parsing
         :param job: the Job class
         :param job_results: the {} of
@@ -319,9 +307,6 @@ def process_logfile(logfile, job, job_results):
         if job.status == JobState.VIDEO_RIPPING.value:
             app.logger.debug("using mkv - " + logfile)
             return process_makemkv_logfile(job, job_results)
-        if job.status == JobState.TRANSCODE_ACTIVE.value:
-            app.logger.debug("using handbrake")
-            return process_handbrake_logfile(logfile, job, job_results)
     if job.disctype == "music" and job.status == JobState.AUDIO_RIPPING.value:
         app.logger.debug("using audio disc")
         return process_audio_logfile(job.logfile, job, job_results)
@@ -428,77 +413,6 @@ def process_makemkv_logfile(job, job_results):
         except Exception as error:  # noqa: BLE001
             app.logger.debug("Job %s: rip stage not readable yet: %s", job.job_id, error)
             job.stage = "Working…"
-
-    return job_results
-
-
-def process_handbrake_logfile(logfile, job, job_results):
-    """
-    process a logfile looking for HandBrake or FFMPEG progress
-    :param logfile: the logfile for parsing
-    :param job: the Job class
-    :param job_results: the {} of
-    :return: should be dict for the json api
-    """
-    job_status = None
-    job_status_index = None
-    ffmpeg_job_status = None
-    lines = read_log_line(logfile)
-    for line in lines:
-        # This correctly get the very last ETA and % for HandBrake
-        hb_search = re.search(r"Encoding: task (\d of \d), (\d{1,3}\.\d{2}) %.*?"
-                              r"\((\d+\.\d+) fps, avg (\d+\.\d+) fps, ETA ([\dhms]*?)\)(?!\\rEncod)", str(line))
-        if hb_search:
-            job_status = hb_search
-
-        hb_index_search = re.search(r"Processing track #(\d{1,2}) of (\d{1,2})"
-                                    r"(?!.*Processing track #)", str(line))
-        if hb_index_search:
-            job_status_index = hb_index_search
-
-        # Check for FFMPEG status
-        ffmpeg_search = re.search(r"ARM: .* - (\d{1,3}\.\d{2})%", str(line))
-        if ffmpeg_search:
-            ffmpeg_job_status = ffmpeg_search
-
-    # Check ARM can read the Handbrake library and get a status
-    if job_status is not None:
-        app.logger.debug(job_status.group())
-        job.stage = "Transcoding"
-        job.progress = job_status.group(2)
-        job.cur_fps = job_status.group(3)
-        job.avg_fps = job_status.group(4)
-        job.eta = eta_text(handbrake_eta_seconds(job_status.group(5)))
-        job.progress_round = int(float(job.progress))
-    elif ffmpeg_job_status is not None:
-        job.stage = "Transcoding"
-        job.progress = ffmpeg_job_status.group(1)
-        job.eta = ""
-        job.progress_round = int(float(job.progress))
-    else:
-        app.logger.debug(f"Job [{job.job_id}] handbrake/ffmpeg status not defined - setting progress to 0%")
-        job.stage = ""
-        job.progress = job.progress_round = 0
-        job.eta = ""
-
-    job_results['stage'] = job.stage
-    job_results['progress'] = job.progress
-    job_results['eta'] = job.eta
-    job_results['cur_fps'] = getattr(job, 'cur_fps', 0)
-    job_results['avg_fps'] = getattr(job, 'avg_fps', 0)
-    job_results['progress_round'] = int(float(job_results['progress']))
-
-    if job_status_index:
-        try:
-            current_index = int(job_status_index.group(1))
-            total = int(job_status_index.group(2) or 0)
-            job.stage = job_results['stage'] = (
-                f"Title {current_index} of {total}" if total else f"Title {current_index}"
-            )
-        except Exception as error:  # noqa: BLE001
-            app.logger.debug(f"Problem finding the current title {error}")
-    else:
-        app.logger.debug("Cant find index")
 
     return job_results
 

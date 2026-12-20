@@ -20,14 +20,9 @@ SECRET_PLACEHOLDER = "********"
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _YEAR_RE = re.compile(r"^\d{4}$")
-_BARE_COMMAND_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
 _SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9._+/-]+$")
 _YAML_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
-# arm.yaml settings that are run as programs by the UI or the ripper.
-COMMAND_SETTING_KEYS = frozenset({
-    "HANDBRAKE_CLI", "HANDBRAKE_LOCAL", "FFMPEG_CLI", "FFMPEG_LOCAL",
-})
 # arm.yaml settings that name a script run by the ripper (empty = off).
 SCRIPT_SETTING_KEYS = frozenset({"BASH_SCRIPT"})
 
@@ -84,23 +79,7 @@ def clean_poster_url(value):
     return text
 
 
-# ---------------------------------------------------------------- commands
-def command_setting_error(value, check_exists=True):
-    """None if value is a bare command name or an existing executable path."""
-    text = "" if value is None else str(value).strip()
-    if not text:
-        return "Enter a program name or path."
-    if text.startswith("/"):
-        if not _SAFE_PATH_RE.match(text) or ".." in text.split("/"):
-            return "Use a plain path without spaces or shell characters."
-        if check_exists and not (os.path.isfile(text) and os.access(text, os.X_OK)):
-            return "No executable program at that path."
-        return None
-    if not _BARE_COMMAND_RE.match(text):
-        return "Use a program name or full path, without spaces or shell characters."
-    return None
-
-
+# ---------------------------------------------------------------- scripts
 def script_setting_error(value, check_exists=True):
     """None if empty (off) or an existing script file with a plain path."""
     text = "" if value is None else str(value).strip()
