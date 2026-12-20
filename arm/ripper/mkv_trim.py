@@ -5,6 +5,11 @@ working "Nth track" token. So the rule keeps every subtitle in the chosen
 language (full, SDH and the forced-only track MakeMKV builds) and this module
 removes the extras afterwards with mkvmerge (a lossless remux). Nothing is
 re-encoded, and a file that already matches is left alone.
+
+Some discs carry the foreign-dialogue lines as a second, much smaller subtitle
+track in the same language without marking anything forced (X-Men: First
+Class). Such a track counts as the forced track: it is kept, named
+"Foreign Audio" and flagged forced.
 """
 
 import json
@@ -24,6 +29,10 @@ _LANG_ALIASES = {
 }
 SUBTITLE_MODES = ("one_plus_forced", "one", "forced", "all", "none")
 MKVMERGE_TIMEOUT = 4 * 3600
+# A same-language track with under this share of the largest one's pictures
+# holds only the foreign-dialogue lines.
+SMALL_TRACK_SHARE = 0.25
+FOREIGN_NAME = "Foreign Audio"
 
 
 def _norm_lang(code):
@@ -47,6 +56,41 @@ def is_forced_only(track):
     return "forced" in name or "foreign" in name
 
 
+def _pictures(track):
+    """Subtitle picture count from mkvmerge's statistics tags, or None."""
+    props = track.get("properties") or {}
+    for key in ("tag_number_of_frames", "tag_number_of_bytes"):
+        try:
+            value = int(props.get(key))
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return None
+
+
+def small_foreign_track(full):
+    """The small foreign-dialogue track among ``full`` tracks, or None.
+
+    Needs at least two tracks with statistics; the smallest counts when it has
+    under SMALL_TRACK_SHARE of the largest one's pictures.
+    """
+    sized = [(t, _pictures(t)) for t in full]
+    if len(sized) < 2 or any(count is None for _, count in sized):
+        return None
+    smallest = min(sized, key=lambda item: item[1])
+    largest = max(count for _, count in sized)
+    if smallest[1] < largest * SMALL_TRACK_SHARE:
+        return smallest[0]
+    return None
+
+
+def needs_foreign_name(track):
+    """True when a kept forced track has no forced/foreign in its name."""
+    name = str((track.get("properties") or {}).get("track_name") or "").lower()
+    return "forced" not in name and "foreign" not in name
+
+
 def plan_subtitles(tracks, mode, lang):
     """Decide which subtitle tracks to keep.
 
@@ -61,6 +105,11 @@ def plan_subtitles(tracks, mode, lang):
     in_lang = [t for t in subs if _norm_lang((t.get("properties") or {}).get("language")) == want]
     full = [t for t in in_lang if not is_forced_only(t)]
     forced = [t for t in in_lang if is_forced_only(t)]
+    if not forced:
+        small = small_foreign_track(full)
+        if small is not None:
+            forced = [small]
+            full = [t for t in full if t is not small]
     if mode == "none":
         chosen = []
     elif mode == "all":
@@ -106,6 +155,8 @@ def _set_forced_flags(path, tracks):
             logging.info(f"Could not set the forced flag in {name}: track uid unknown.")
             return False
         cmd += ["--edit", f"track:={uid}", "--set", "flag-forced=1"]
+        if needs_foreign_name(track):
+            cmd += ["--set", f"name={FOREIGN_NAME}"]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -129,7 +180,8 @@ def trim_file(path, config):
     keep, forced_ids = plan_subtitles(tracks, mode, selection_language(config))
     by_id = {t["id"]: t for t in tracks}
     flags_wrong = [by_id[i] for i in forced_ids
-                   if not (by_id[i].get("properties") or {}).get("forced_track")]
+                   if not (by_id[i].get("properties") or {}).get("forced_track")
+                   or needs_foreign_name(by_id[i])]
     name = os.path.basename(path)
     if keep == subs:
         if not flags_wrong:
@@ -149,6 +201,8 @@ def trim_file(path, config):
         cmd += ["--subtitle-tracks", ",".join(str(i) for i in keep)]
         for track_id in forced_ids:
             cmd += ["--forced-display-flag", f"{track_id}:1"]
+            if needs_foreign_name(by_id[track_id]):
+                cmd += ["--track-name", f"{track_id}:{FOREIGN_NAME}"]
     else:
         cmd += ["--no-subtitles"]
     cmd.append(path)

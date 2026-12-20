@@ -714,22 +714,11 @@ def makemkv_mkv(job, rawpath):
             db.session.commit()
             logging.info("Main title: several titles picked; keeping all of them for this job")
             process_single_tracks(job, rawpath, "manual")
-    elif mode == 'manual':  # Run if mode is manual, user selects tracks
-        # Set job status to waiting
-        job.status = JobState.VIDEO_WAITING.value
-        db.session.commit()
-        # Process Tracks
-        if manual_wait(job):  # Alert user: tracks are ready and wait for 30 minutes
-            # Response from user provided, process requested tracks
-            job.status = JobState.VIDEO_RIPPING.value
-            db.session.commit()
-            process_single_tracks(job, rawpath, mode)
-        else:
-            # Notify User: no action was taken
-            notify(job, "Rip Cancelled",
-                   f"No titles were picked for {utils.notify_name(job)} in time, so the rip was cancelled.")
-
-            raise utils.notified_exception("Manual mode: Timed out waiting for user input")
+    elif mode == 'manual':
+        # Same Pick Title step as everything else: every title is suggested,
+        # and they are all ripped if nobody picks within the wait.
+        wait_for_titles_choice(job)
+        process_single_tracks(job, rawpath, "manual")
 
     # if no maximum length, process the whole disc in one command
     elif int(job.config.MAXLENGTH) > 99998:
@@ -1398,7 +1387,36 @@ def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait
         clear_pick_deadline(job)
 
 
-def _version_wait_loop(job, suggested, reason, wait_seconds):
+def wait_for_titles_choice(job):
+    """Manual drive with Whole Disc: Pick Title with every title suggested.
+
+    Returns the tracks to rip (the user's pick, or every title on timeout).
+    """
+    tracks = list(job.tracks or [])
+    for track in tracks:
+        track.process = True
+        track.main_feature = False
+    db.session.commit()
+    utils.database_updater({
+        "status": JobState.PLAYLIST_WAIT.value,
+        "manual_start": False,
+    }, job)
+    wait_seconds = max(MANUAL_PICK_SECONDS,
+                       main_title_ask_seconds(cfg.arm_config.get("MAIN_TITLE_ASK_SECONDS")))
+    minutes = max(1, wait_seconds // 60)
+    notify(job, "Pick a Title",
+           f"Pick the titles to rip for {utils.notify_name(job)} on the Home page, "
+           f"or ARM rips all {len(tracks)} in {minutes} minute{'s' if minutes != 1 else ''}.")
+    logging.info(f"Manual mode: waiting up to {wait_seconds}s for a pick among {len(tracks)} titles")
+    set_pick_deadline(job, wait_seconds)
+    try:
+        return _pick_wait_loop(job, tracks, wait_seconds, f"all {len(tracks)} titles", main_feature=False)
+    finally:
+        clear_pick_deadline(job)
+
+
+def _pick_wait_loop(job, default_tracks, wait_seconds, default_label, main_feature):
+    """Wait for a Pick Title choice; on timeout use ``default_tracks``."""
     from arm.models.track import Track
 
     elapsed = 0
@@ -1408,29 +1426,33 @@ def _version_wait_loop(job, suggested, reason, wait_seconds):
         elapsed += interval
         db.session.refresh(job)
         if job.status == JobState.FAILURE.value:
-            raise utils.RipperException("Job abandoned while waiting for a main title pick")
+            raise utils.RipperException("Job abandoned while waiting for a title pick")
         if job.manual_start:
             selected = Track.query.filter_by(job_id=job.job_id, process=True).all()
             if selected:
                 logging.info(
-                    "Main title: user choice for job %s: title %s",
+                    "Pick Title: user choice for job %s: title %s",
                     job.job_id,
                     ",".join(str(track.track_number) for track in selected),
                 )
                 utils.database_updater({"status": JobState.VIDEO_RIPPING.value}, job)
                 return selected
             break
-    logging.info(
-        f"Main title: no pick within {wait_seconds}s (timeout); using title "
-        f"{suggested.track_number} - {reason}"
-    )
-    db.session.refresh(suggested)
+    logging.info(f"Pick Title: no pick within {wait_seconds}s (timeout); using {default_label}")
+    wanted = {track.track_id for track in default_tracks}
+    for track in default_tracks:
+        db.session.refresh(track)
     for track in list(job.tracks or []):
-        track.process = track.track_id == suggested.track_id
-        track.main_feature = track.process
+        track.process = track.track_id in wanted
+        track.main_feature = main_feature and track.process
     db.session.commit()
     utils.database_updater({"status": JobState.VIDEO_RIPPING.value}, job)
-    return [suggested]
+    return list(default_tracks)
+
+
+def _version_wait_loop(job, suggested, reason, wait_seconds):
+    return _pick_wait_loop(job, [suggested], wait_seconds,
+                           f"title {suggested.track_number} - {reason}", main_feature=True)
 
 
 def convert_to_seconds(hms_value):
@@ -1609,63 +1631,3 @@ def run(options, select):
         logging.warning(f"Cannot parse {len(buffer)} lines: {os.linesep.join(buffer)}")
         raise MakeMkvRuntimeError(proc.returncode, cmd, output=os.linesep.join(buffer))
     logging.info("MakeMKV exits gracefully.")
-
-
-def manual_wait(job) -> bool:
-    """
-    Pause execution to allow for user interaction and monitor job readiness.
-
-    This function initiates a manual wait mode for a specified job, notifying the user
-    to configure job parameters within a set time limit. The function sends periodic
-    reminders and checks the job's readiness state. If the job is set to `manual_start`
-    before the timeout, it exits early; otherwise, it continues until time expires.
-
-    Parameters:
-        job (Job): An instance of the job to monitor, which includes attributes
-                   such as `job_id` and `manual_start` indicating job readiness.
-
-    Returns:
-        bool: `True` if the user sets the job to ready (`manual_start` is enabled)
-              within the wait time, otherwise `False`.
-
-    Notes:
-        - The function checks in one minute intervals for state changes
-        - A reminder is sent every 5 minutes.
-        - A final notification is sent when one minute is left, warning of potential
-          cancellation.
-    """
-    user_ready = False
-    wait_time: int = 30
-    name = utils.notify_name(job)
-
-    notify(job, "Waiting for You",
-           f"Pick titles for {name} on the Home page. You have {wait_time} minutes.")
-
-    # Wait for the user to set the files and then start
-    for i in range(wait_time, 0, -1):
-        # Wait for a minute
-        sleep(60)
-
-        # Refresh job data
-        db.session.refresh(job)
-        logging.debug(f"Wait time logging: [{i}] mins - Ready: [{job.manual_start}]")
-
-        # Check the job state (true once ready)
-        if job.manual_start:
-            user_ready = True
-            notify(job, "Rip Started", f"Got your picks for {name}. Ripping now.")
-            break
-        else:
-            # A minute has passed in this loop step, so i - 1 minutes are left.
-            minutes_left = i - 1
-            # If nothing has happened, remind the user every 5 minutes
-            if minutes_left > 1 and minutes_left % 5 == 0:
-                notify(job, "Reminder",
-                       f"Pick titles for {name} on the Home page. {minutes_left} minutes left.")
-
-            if minutes_left == 1:
-                notify(job, "Reminder",
-                       f"Pick titles for {name} on the Home page. 1 minute left, "
-                       "then the rip is cancelled.")
-
-    return user_ready

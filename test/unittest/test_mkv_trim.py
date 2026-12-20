@@ -44,6 +44,37 @@ class TestPlanSubtitles(unittest.TestCase):
         tracks = [VIDEO, AUDIO, sub(2), sub(3, name="English SDH")]
         self.assertEqual(mkv_trim.plan_subtitles(tracks, "one_plus_forced", "eng"), ([2], []))
 
+    def test_small_second_track_is_the_forced_one(self):
+        # X-Men: First Class: full English + a small English track with the
+        # German lines, nothing flagged forced
+        big, small = sub(2), sub(3)
+        big["properties"]["tag_number_of_frames"] = 3324
+        small["properties"]["tag_number_of_frames"] = 304
+        tracks = [VIDEO, AUDIO, big, sub(4, "fre"), small]
+        self.assertEqual(mkv_trim.plan_subtitles(tracks, "one_plus_forced", "eng"), ([2, 3], [3]))
+        self.assertEqual(mkv_trim.plan_subtitles(tracks, "one", "eng"), ([2], []))
+        self.assertEqual(mkv_trim.plan_subtitles(tracks, "forced", "eng"), ([3], [3]))
+
+    def test_small_track_first_in_file(self):
+        small, big = sub(2), sub(3)
+        small["properties"]["tag_number_of_frames"] = 200
+        big["properties"]["tag_number_of_frames"] = 3000
+        self.assertEqual(mkv_trim.plan_subtitles([VIDEO, AUDIO, small, big], "one_plus_forced", "eng"),
+                         ([2, 3], [2]))
+
+    def test_sdh_of_similar_size_is_not_forced(self):
+        full, sdh = sub(2), sub(3, name="English SDH")
+        full["properties"]["tag_number_of_frames"] = 3000
+        sdh["properties"]["tag_number_of_frames"] = 3400
+        self.assertEqual(mkv_trim.plan_subtitles([VIDEO, AUDIO, full, sdh], "one_plus_forced", "eng"),
+                         ([2], []))
+
+    def test_no_statistics_no_guess(self):
+        big, small = sub(2), sub(3)
+        big["properties"]["tag_number_of_frames"] = 3324
+        self.assertEqual(mkv_trim.plan_subtitles([VIDEO, AUDIO, big, small], "one_plus_forced", "eng"),
+                         ([2], []))
+
     def test_unknown_mode_means_default(self):
         self.assertEqual(mkv_trim.subtitle_mode({"MKV_SUBTITLES": "bogus"}), "one_plus_forced")
         self.assertEqual(mkv_trim.subtitle_mode({}), "one_plus_forced")
