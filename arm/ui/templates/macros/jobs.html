@@ -1,0 +1,14 @@
+{# Cover image of a job (poster, album art or a placeholder). #}
+{% macro job_cover(job, extra_class='') -%}
+    {%- set is_music = job.video_type == 'Music' or job.disctype == 'music' -%}
+    {%- set fallback = url_for('static', filename='img/music.png' if is_music else 'img/none.png') -%}
+    <span class="job-cover{% if is_music %} job-cover-music{% endif %}{% if extra_class %} {{ extra_class }}{% endif %}">
+    {%- if job.poster_url and job.poster_url not in ['None', 'N/A', 'null'] -%}
+        <img src="{{ job.poster_url }}" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{ fallback }}'">
+    {%- elif is_music and job.crc_id and job.crc_id.count('-') == 4 -%}
+        <img src="https://coverartarchive.org/release/{{ job.crc_id }}/front-500" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{ fallback }}'">
+    {%- else -%}
+        <img src="{{ fallback }}" alt="" loading="lazy">
+    {%- endif -%}
+    </span>
+{%- endmacro %}

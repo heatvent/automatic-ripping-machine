@@ -25,6 +25,9 @@ from arm.ui import app, db, constants
 from arm.models.job import Job
 import arm.config.config as cfg
 from arm.ui.forms import DBUpdate
+from arm.ui.jobs.jobs import job_title, history_when
+
+HOME_RECENT_COUNT = 4
 
 # Load UISettings into Jinja (index_refresh, database_limit). The local name is
 # unused; the side effect of arm_db_cfg() is what matters.
@@ -65,15 +68,18 @@ def home():
     session["arm_name"] = cfg.arm_config['ARM_NAME']
     session["page_title"] = "Home"
 
+    recent = []
     if os.path.isfile(cfg.arm_config['DBFILE']):
         try:
-            jobs = db.session.query(Job).filter(Job.status.notin_(['fail', 'success'])).all()
+            # Active jobs come from /json?mode=joblist; Home lists the last few finished ones.
+            recent = (db.session.query(Job)
+                      .filter(Job.status.in_(['fail', 'success']))
+                      .order_by(Job.job_id.desc())
+                      .limit(HOME_RECENT_COUNT).all())
         except SQLAlchemyError as e:
             # db isn't setup
             app.logger.error(f"Error getting jobs from DB: {e}")
             return redirect(url_for('setup'))
-    else:
-        jobs = {}
 
     # Set authentication state for index
     authenticated = ui_utils.authenticated_state()
@@ -82,7 +88,9 @@ def home():
 
     return render_template("index.html",
                            authenticated=authenticated,
-                           jobs=jobs)
+                           recent=recent,
+                           job_title=job_title,
+                           history_when=history_when)
 
 
 @app.route('/help')

@@ -32,7 +32,7 @@ from arm.ui.forms import ChangeParamsForm
 from arm.ui.utils import job_id_validator, database_updater, authenticated_state
 from arm.ui.settings import DriveUtils as drive_utils # noqa E402
 from arm.ripper import music_brainz
-from arm.ui.workflow import job_workflow_status
+from arm.ui.workflow import job_step, job_steps, job_workflow_status
 
 
 def _job_minlength(job):
@@ -178,12 +178,15 @@ def get_x_jobs(job_status):
                 text = "" if value in (None, "None", "null") else str(value)
                 job_results[i][str(key)] = text
         job_results[i]["tool_status"] = job_workflow_status(j)
+        job_results[i]["step"] = job_step(j)
+        job_results[i]["steps"] = list(job_steps(j))
         job_results[i]["stage"] = display_stage(job_results[i].get("stage"))
         if str(job_results[i].get("eta") or "").lower() == "unknown":
             job_results[i]["eta"] = ""
         job_results[i]["drive_name"] = drive_display_name(j.devpath, j.job_id)
         if j.start_time:
             job_results[i]["start_display"] = format_job_start(j.start_time)
+            job_results[i]["start_clock"] = clock_time(j.start_time)
         if not job_results[i].get("poster_url"):
             cover = music_brainz.cover_url_for_release(job_results[i].get("crc_id"))
             if cover:
@@ -205,7 +208,56 @@ def get_x_jobs(job_status):
                "results": job_results,
                "arm_name": cfg.arm_config['ARM_NAME'],
                "authenticated": authenticated}
+    if job_status == "joblist":
+        payload["drives"] = home_drives()
     return payload
+
+
+_TRAY_TEXT = {
+    "TRAY_OPEN": "Tray Open",
+    "DISC_OK": "Disc Loaded",
+    "NO_DISC": "Empty",
+    "DRIVE_NOT_READY": "Reading",
+}
+
+
+def home_drives():
+    """Drives for the Home strip: name, tray state and the job using it."""
+    try:
+        from arm.models.system_drives import SystemDrives, CDS, _tray_status
+        drives = SystemDrives.query.order_by(SystemDrives.drive_id).all()
+    except Exception as err:  # noqa: BLE001
+        app.logger.debug("Drive lookup failed: %s", err)
+        return []
+    result = []
+    for index, drive in enumerate(drives, start=1):
+        name = str(drive.name or "").strip() or str(drive.description or "").strip() or f"Drive {index}"
+        state = "Unavailable"
+        if not drive.stale and drive.mount:
+            try:
+                tray = CDS(_tray_status(drive.mount, logger=app.logger))
+                state = _TRAY_TEXT.get(tray.name, "Unknown")
+            except Exception as err:  # noqa: BLE001
+                app.logger.debug("Tray status failed for %s: %s", drive.mount, err)
+                state = "Unknown"
+        job = drive.job_current if drive.processing else None
+        result.append({
+            "id": drive.drive_id,
+            "name": name,
+            "state": state,
+            "tray": bool(drive.mount) and not drive.stale,
+            "job": job_title_text(job) if job is not None and not job.finished else "",
+        })
+    return result
+
+
+def job_title_text(job):
+    """"Title (Year)" for a job, preferring a title fixed by hand."""
+    title = str(job.title_manual or job.title or job.label or "").strip()
+    if not title or title == "None":
+        title = "Unknown Title"
+    year = str(job.year or "").strip()
+    return f"{title} ({year})" if year and year not in ("None", "0000") else title
 
 
 def format_job_start(start_time):

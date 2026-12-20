@@ -52,6 +52,7 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     # The disc is on disk now; free the tray before the trim and the move.
     logging.info("MakeMKV finished; ejecting disc so the drive can accept the next job.")
     job.eject()
+    utils.database_updater({"status": JobState.FINISHING.value}, job)
     # Keep only the wanted subtitles (MakeMKV keeps every one in the language)
     mkv_trim.trim_folder(rip_path, cfg.arm_config)
 

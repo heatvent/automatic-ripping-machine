@@ -3,12 +3,13 @@
 {% else %}
     {% extends "support/base_simple.html" %}
 {% endif %}
+{% from 'macros/jobs.html' import job_cover %}
+{% from 'macros/icons.html' import status_badge %}
 {% block content %}
-    <div class="container-fluid h-100 mx-auto">
-        <!-- Modal -->
-        <div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle"
+    <div class="container home-page">
+        <div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLongTitle"
              aria-hidden="true">
-            <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+            <div class="modal-dialog modal-dialog-centered" role="document">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title" id="exampleModalLongTitle">Abandon This Job?</h5>
@@ -21,7 +22,7 @@
                     </div>
                     <div class="modal-footer">
                         <button id="save-no" type="button" class="btn btn-secondary" data-dismiss="modal">No</button>
-                        <button id="save-yes" type="button" class="btn btn-primary">Yes</button>
+                        <button id="save-yes" type="button" class="btn btn-danger">Abandon</button>
                     </div>
                 </div>
             </div>
@@ -33,22 +34,46 @@
         <div id="message3" class="alert alert-danger d-none" role="alert">
             <p class="alert-heading mb-0"></p>
         </div>
-        <div id="joblist" class="card-deck home-joblist" hidden></div>
-        <div id="home-empty" class="text-center text-muted my-5" hidden>
-            <h2 class="h4">No Discs Ripping</h2>
-            <p>Insert a disc to start.</p>
+
+        <div id="joblist" class="home-joblist" hidden></div>
+        <div id="home-empty" class="home-empty" hidden>
+            <h2 class="h4">Ready for a Disc</h2>
+            <p class="mb-0">Insert a movie or an audio CD and ARM takes it from there.</p>
         </div>
+
+        <section class="home-section" aria-labelledby="drivesHeading">
+            <h2 class="home-section-title" id="drivesHeading">Drives</h2>
+            <div id="home-drives" class="home-drives" hidden></div>
+        </section>
+
+        {% if recent %}
+        <section class="home-section" aria-labelledby="recentHeading">
+            <div class="home-section-row">
+                <h2 class="home-section-title" id="recentHeading">Recent</h2>
+                <a href="{{ url_for('route_jobs.view_jobs') }}" class="small">See All History</a>
+            </div>
+            <div class="home-recent">
+                {% for job in recent %}
+                <a class="home-recent-item" href="jobdetail?job_id={{ job.job_id }}">
+                    {{ job_cover(job, 'job-cover-recent') }}
+                    <span class="home-recent-title">{{ job_title(job) }}</span>
+                    <span class="home-recent-meta">{{ status_badge(job.status, job=job) }} <span>{{ history_when(job.start_time) }}</span></span>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
     </div>
 
     <script type="application/javascript" src="static/js/common.js?v={{ arm_version|default('1') }}"></script>
-    <script type="application/javascript" src="static/js/jobRefresh.js?v={{ arm_version|default('1') }}"></script>
+    <script type="application/javascript" src="static/js/home.js?v={{ arm_version|default('1') }}"></script>
     <script type="application/javascript">
     $(document).ready(function () {
         {% if authenticated %}
-        const intervalId = window.setInterval(refreshJobs, {{ armui_cfg['index_refresh'] }});
+        window.setInterval(refreshJobs, {{ armui_cfg['index_refresh'] }});
         {% endif %}
     });
-</script>
+    </script>
 {% endblock %}
 {% block footer %}{% endblock %}
 {% block js %}{{ super() }}{% endblock %}

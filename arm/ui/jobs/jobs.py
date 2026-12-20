@@ -4,6 +4,7 @@ History lives at /jobs. Home cards poll /json?mode=joblist.
 /history, /database, and /listlogs redirect here so old bookmarks still work.
 """
 
+import datetime
 import json
 import os
 import re
@@ -78,6 +79,23 @@ def job_title(job):
     if not _has_value(title):
         title = getattr(job, "title", None)
     return title_with_year(title, getattr(job, "year", None))
+
+
+def history_when(moment, now=None):
+    """Short start time: "Today, 1:32 AM", "Yesterday, 8:20 PM", "Dec 18, 3:48 PM" or "Dec 18, 2025"."""
+    if moment is None:
+        return ""
+    now = now or datetime.datetime.now()
+    day = moment.date()
+    clock = json_api.clock_time(moment)
+    if day == now.date():
+        return f"Today, {clock}"
+    if day == (now - datetime.timedelta(days=1)).date():
+        return f"Yesterday, {clock}"
+    month_day = f"{moment.strftime('%b')} {moment.day}"
+    if moment.year == now.year:
+        return f"{month_day}, {clock}"
+    return f"{month_day}, {moment.year}"
 
 
 def job_type_label(job):
@@ -226,6 +244,9 @@ def _kb_text_to_size(kb_text):
         return "—"
 
 
+HISTORY_FILTERS = {"success": "Completed", "fail": "Failed"}
+
+
 def _other_log_files(jobs):
     """System logs that are not attached to a rip in the current result set."""
     other_logs = []
@@ -255,27 +276,42 @@ def _other_log_files(jobs):
 @route_jobs.route('/jobs')
 @login_required
 def view_jobs():
-    """Merged job list: History table plus Database search/delete."""
+    """History: finished and running jobs, newest first, with a status filter and a title search."""
     armui_cfg = ui_utils.arm_db_cfg()
     page = request.args.get('page', 1, type=int)
+    status = request.args.get('status', '')
+    status = status if status in HISTORY_FILTERS else ''
+    query_text = " ".join(str(request.args.get('q') or '').split())[:100]
+    jobs = {}
     if os.path.isfile(cfg.arm_config['DBFILE']):
-        jobs = Job.query.order_by(db.desc(Job.job_id)).paginate(
+        query = Job.query
+        if status:
+            query = query.filter(Job.status == status)
+        if query_text:
+            needle = f"%{json_api.escape_sql_like(query_text)}%"
+            query = query.filter(db.or_(Job.title.ilike(needle, escape="\\"),
+                                        Job.title_manual.ilike(needle, escape="\\"),
+                                        Job.label.ilike(needle, escape="\\")))
+        jobs = query.order_by(db.desc(Job.job_id)).paginate(
             page=page,
             max_per_page=int(armui_cfg.database_limit),
             error_out=False,
         )
     else:
         app.logger.error('ERROR: /jobs database file doesnt exist')
-        jobs = {}
     session["page_title"] = "History"
     job_items = jobs.items if not isinstance(jobs, dict) else []
     return render_template(
         'jobs.html',
         jobs=job_items,
         pages=jobs,
-        date_format=display_date_format(cfg.arm_config),
-        other_logs=_other_log_files(jobs),
+        status=status,
+        query_text=query_text,
+        filters=HISTORY_FILTERS,
+        other_logs=_other_log_files(jobs) if not (status or query_text) else [],
         job_title=job_title,
+        job_type_label=job_type_label,
+        history_when=history_when,
     )
 
 

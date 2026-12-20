@@ -75,6 +75,8 @@ class JobState(str, enum.Enum):
     """Indicate that the job calls makemkv info"""
     PLAYLIST_WAIT = "waiting_playlist"
     """Blu-ray playlist clones detected; waiting for a title pick."""
+    FINISHING = "finishing"
+    """Rip done and disc ejected: trimming subtitles and moving into the library."""
 
     # Audio ripping states
     AUDIO_RIPPING = "ripping"
@@ -95,6 +97,7 @@ JOB_STATUS_RIPPING = {
     JobState.VIDEO_WAITING,
     JobState.VIDEO_INFO,
     JobState.PLAYLIST_WAIT,
+    JobState.FINISHING,
 }
 JOB_STATUS_TRANSCODING = {
     JobState.TRANSCODE_ACTIVE,
@@ -108,6 +111,7 @@ STATUS_LABELS = {
     "waiting_playlist": "Pick Title",
     "active": "Starting",
     "ripping": "Ripping",
+    "finishing": "Finishing",
     "waiting": "Waiting",
     "info": "Reading Disc",
     "transcoding": "Transcoding",

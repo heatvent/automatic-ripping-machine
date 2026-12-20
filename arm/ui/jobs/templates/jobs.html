@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% from 'macros/jobs.html' import job_cover %}
+{% from 'macros/icons.html' import status_badge %}
 
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/job_details.css') }}">
-<div class="container content jobs-page">
-    <div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle"
+<div class="container content history-page">
+    <div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLongTitle"
          aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+        <div class="modal-dialog modal-dialog-centered" role="document">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="exampleModalLongTitle">Delete This Job Forever?</h5>
@@ -14,160 +15,110 @@
                     </button>
                 </div>
                 <div class="modal-body">
-                    <p id="m-body">The job is removed from History. This can't be undone.</p>
+                    <p id="m-body">The job is removed from History. Files in your library are not touched.</p>
                 </div>
                 <div class="modal-footer">
                     <button id="save-no" type="button" class="btn btn-secondary" data-dismiss="modal">No</button>
-                    <button id="save-yes" type="button" class="btn btn-primary">Yes</button>
+                    <button id="save-yes" type="button" class="btn btn-danger">Delete</button>
                 </div>
             </div>
         </div>
     </div>
-    <div id="message1" class="alert alert-success d-none" role="alert">
-        <p class="alert-heading">Job Deleted</p>
+    <div id="message1" class="alert alert-success d-none" role="status">
+        <p class="alert-heading mb-0">Job Deleted</p>
     </div>
-    <div id="message2" class="alert alert-danger text-center d-none" role="alert"></div>
     <div id="message3" class="alert alert-danger d-none" role="alert">
-        <p class="alert-heading">Couldn't Delete the Job</p>
+        <p class="alert-heading mb-0">Couldn't Delete the Job</p>
     </div>
 
-    <div class="row db-toolbar jobs-toolbar align-items-center">
-        <div class="col-md-5 mb-2">
-            <input type="search" class="form-control form-control-sm" id="searchquery"
-                   placeholder="Search Titles" autocomplete="off">
-            <div class="invalid-feedback">Type at least 2 characters.</div>
-        </div>
-        <div class="col-md-7 mb-2 text-md-right jobs-filters">
-            <button id="save-get-all" type="button" class="jobs-filter-btn status-badge">All</button>
-            <button id="save-get-success" type="button" class="jobs-filter-btn status-badge status-success">Completed</button>
-            <button id="save-get-failed" type="button" class="jobs-filter-btn status-badge status-fail">Failed</button>
+    <div class="history-toolbar">
+        <form class="history-search" method="get" action="{{ url_for('route_jobs.view_jobs') }}" role="search">
+            {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+            <input type="search" class="form-control form-control-sm" name="q" value="{{ query_text }}"
+                   placeholder="Search Titles" aria-label="Search Titles" autocomplete="off">
+        </form>
+        <div class="btn-group btn-group-sm history-filters" role="group" aria-label="Show">
+            <a class="btn {{ 'btn-primary' if not status else 'btn-secondary' }}"
+               href="{{ url_for('route_jobs.view_jobs', q=query_text or None) }}"
+               {% if not status %}aria-current="page"{% endif %}>All</a>
+            {% for key, label in filters.items() %}
+            <a class="btn {{ 'btn-primary' if status == key else 'btn-secondary' }}"
+               href="{{ url_for('route_jobs.view_jobs', status=key, q=query_text or None) }}"
+               {% if status == key %}aria-current="page"{% endif %}>{{ label }}</a>
+            {% endfor %}
         </div>
     </div>
 
-    <div class="row">
-        <div class="col-12">
-            <div class="table-responsive">
-                <div class="jumbotron">
-                    {% with pages=pages, page_name="route_jobs.view_jobs" %}
-                        {% include "pagination.html" %}
-                    {% endwith %}
-                    <div class="jobs-table-wrap">
-                        <table class="table table-striped" id="jobsTable">
-                            <caption>Past Jobs</caption>
-                            <thead class="tablesorterhead thead-dark">
-                            <tr>
-                                <th scope="col" style="cursor: pointer;">Title</th>
-                                <th scope="col" style="cursor: pointer;">Started</th>
-                                <th scope="col" style="cursor: pointer;">Duration</th>
-                                <th scope="col" style="cursor: pointer;">Status</th>
-                                <th scope="col" data-sorter="false">Log</th>
-                                <th scope="col" data-sorter="false">Actions</th>
-                            </tr>
-                            </thead>
-                            <tbody class="jobs-tbody">
-                            {% from 'macros/icons.html' import status_badge %}
-                            {% for job in jobs %}
-                            <tr id="job-row-{{ job.job_id }}">
-                                <th scope="row" class="job-history-title">
-                                    <a href="jobdetail?job_id={{ job.job_id }}">
-                                        {% set is_music = job.video_type == 'Music' or job.disctype == 'music' %}
-                                        <span class="job-cover{% if is_music %} job-cover-music{% endif %}">
-                                        {% if job.poster_url and job.poster_url not in ['None', 'N/A', 'null'] %}
-                                            <img src="{{ job.poster_url }}" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{ url_for('static', filename='img/music.png' if is_music else 'img/none.png') }}'">
-                                        {% elif is_music and job.crc_id and job.crc_id.count('-') == 4 %}
-                                            <img src="https://coverartarchive.org/release/{{ job.crc_id }}/front-500" alt="" loading="lazy" onerror="this.onerror=null;this.src='{{ url_for('static', filename='img/music.png') }}'">
-                                        {% elif is_music %}
-                                            <img src="{{ url_for('static', filename='img/music.png') }}" alt="" loading="lazy">
-                                        {% else %}
-                                            <img src="{{ url_for('static', filename='img/none.png') }}" alt="" loading="lazy">
-                                        {% endif %}
-                                        </span>
-                                        <span>{{ job_title(job)|truncate(57, True) }}</span>
-                                    </a>
-                                </th>
-                                <td data-label="Started">{{ job.start_time.strftime(date_format) if job.start_time is not none else "—" }}</td>
-                                <td data-label="Duration">{{ job.job_length or "—" }}</td>
-                                <td data-label="Status">{{ status_badge(job.status, job=job) }}</td>
-                                <td class="log-actions" data-label="Log">
-                                    {% if job.logfile %}
-                                        <span class="log-action-links">
-                                        <a href="logs?logfile={{ job.logfile }}&mode=full">Full Log</a>
-                                        <a href="logs?logfile={{ job.logfile }}&mode=armcat">Summary</a>
-                                        <a href="logs?logfile={{ job.logfile }}&mode=tail">Live</a>
-                                        <a href="logreader?logfile={{ job.logfile }}&mode=download">Download</a>
-                                        </span>
-                                    {% else %}
-                                        —
-                                    {% endif %}
-                                </td>
-                                <td class="job-row-actions" data-label="Actions">
-                                    <button type="button" class="btn btn-sm btn-primary job-actions"
-                                            data-toggle="modal" data-target="#exampleModal" data-type="delete"
-                                            data-jobid="{{ job.job_id }}"
-                                            data-href="json?job={{ job.job_id }}&mode=delete">Delete</button>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% with pages=pages, page_name="route_jobs.view_jobs" %}
-                        {% include "pagination.html" %}
-                    {% endwith %}
+    {% if jobs %}
+    <ul class="history-list">
+        {% for job in jobs %}
+        <li class="history-row" id="job-row-{{ job.job_id }}">
+            <a class="history-cover" href="jobdetail?job_id={{ job.job_id }}" tabindex="-1" aria-hidden="true">{{ job_cover(job, 'job-cover-history') }}</a>
+            <div class="history-main">
+                <a class="history-title" href="jobdetail?job_id={{ job.job_id }}">{{ job_title(job)|truncate(70, True) }}</a>
+                <div class="history-meta">
+                    {%- set type = job_type_label(job) -%}
+                    {%- if type %}<span>{{ type }}</span>{% endif -%}
+                    {%- if job.start_time %}<span>{{ history_when(job.start_time) }}</span>{% endif -%}
+                    {%- if job.finished and job.job_length %}<span>Took {{ job.job_length }}</span>{% endif -%}
                 </div>
             </div>
-        </div>
+            <div class="history-status">{{ status_badge(job.status, job=job) }}</div>
+            <div class="history-actions">
+                {% if job.logfile %}
+                <a class="btn btn-sm btn-secondary" href="logs?logfile={{ job.logfile|urlencode }}&mode=full">Log</a>
+                {% endif %}
+                {% if job.finished %}
+                <button type="button" class="btn btn-sm btn-outline-danger"
+                        data-toggle="modal" data-target="#exampleModal" data-type="delete"
+                        data-jobid="{{ job.job_id }}"
+                        data-href="json?job={{ job.job_id }}&mode=delete">Delete</button>
+                {% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="home-empty">
+        <h2 class="h5">{{ 'No Jobs Match' if (status or query_text) else 'No Rips Yet' }}</h2>
+        {% if status or query_text %}<a href="{{ url_for('route_jobs.view_jobs') }}">Show All Jobs</a>{% endif %}
     </div>
+    {% endif %}
+
+    {% if pages and pages.pages > 1 %}
+    <nav class="history-pages" aria-label="Pages">
+        <span class="text-muted small">Page {{ pages.page }} of {{ pages.pages }}</span>
+        <div class="btn-group btn-group-sm">
+            <a class="btn btn-secondary{% if not pages.has_prev %} disabled{% endif %}"
+               href="{{ url_for('route_jobs.view_jobs', page=pages.prev_num, status=status or None, q=query_text or None) }}">Newer</a>
+            <a class="btn btn-secondary{% if not pages.has_next %} disabled{% endif %}"
+               href="{{ url_for('route_jobs.view_jobs', page=pages.next_num, status=status or None, q=query_text or None) }}">Older</a>
+        </div>
+    </nav>
+    {% endif %}
 
     {% if other_logs %}
-    <div class="row mt-4" id="other-logs">
-        <div class="col-12">
-            <h2 class="page-heading">Other Log Files</h2>
-            <p class="text-muted">ARM system logs and files that are not attached to a rip in the database.</p>
-            <div class="jumbotron">
-                <div class="table-responsive">
-                    <table class="table table-striped table-hover">
-                        <thead class="thead-dark">
-                        <tr>
-                            <th scope="col">Log File</th>
-                            <th scope="col">Created</th>
-                            <th scope="col">Size</th>
-                            <th scope="col" data-sorter="false">View</th>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        {% for file in other_logs %}
-                            <tr>
-                                <th scope="row" class="text-wrap">{{ file[0]|truncate(40, True) }}</th>
-                                <td data-label="Created">{{ file[2] }}</td>
-                                <td data-label="Size">{{ file[3] }}</td>
-                                <td class="log-actions" data-label="View">
-                                    <a href="logs?logfile={{ file[0] }}&mode=full">Full Log</a>
-                                    <a href="logs?logfile={{ file[0] }}&mode=armcat">Summary</a>
-                                    <a href="logs?logfile={{ file[0] }}&mode=tail">Live</a>
-                                    <a href="logreader?logfile={{ file[0] }}&mode=download">Download</a>
-                                </td>
-                            </tr>
-                        {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
+    <details class="history-other-logs" id="other-logs">
+        <summary>Other Log Files ({{ other_logs|length }})</summary>
+        <p class="text-muted small">ARM system logs and logs that no job in History points to.</p>
+        <ul class="history-log-list">
+            {% for file in other_logs %}
+            <li>
+                <a href="logs?logfile={{ file[0]|urlencode }}&mode=full">{{ file[0]|truncate(48, True) }}</a>
+                <span class="text-muted small">{{ file[2] }} · {{ file[3] }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </details>
     {% endif %}
 </div>
 {% endblock %}
 {% block footer %}{{ super() }}{% endblock %}
 {% block js %}
     {{ super() }}
-    <script src="{{ url_for('static', filename='js/jquery.tablesorter.js') }}"></script>
     <script src="{{ url_for('static', filename='js/common.js') }}?v={{ arm_version|default('1') }}"></script>
     <script src="{{ url_for('static', filename='js/jobs.js') }}?v={{ arm_version|default('1') }}"></script>
     <script type="application/javascript">
-        $(document).ready(function () {
-            $("table").tablesorter({});
-        });
         activeTab("jobs");
     </script>
 {% endblock %}

@@ -4,14 +4,11 @@
 /* jshint node: true */
 /* jshint strict: false */
 
-/* Job-card HTML and History helpers shared by Home and the job list. */
+/* Helpers shared by Home and History: labels, covers, the title picker and the confirm box. */
 const MODEL_ID = "#exampleModal";
-const DB_SUCCESS_BTN_ID = "#save-get-success";
-const DB_FAIL_BTN_ID = "#save-get-failed";
 const MSG_1_ID = "#message1 .alert-heading";
 const SEARCH_BOX_ID = "#searchquery";
 const MODAL_TITLE = ".modal-title";
-const CARD_DECK = ".card-deck";
 const SUCCESS_CLASS = "alert-success";
 const MODAL_FOOTER = ".modal-footer";
 
@@ -20,39 +17,6 @@ function jobConfig(job) {
         return job.config;
     }
     return {};
-}
-
-function getRipperName(job, idsplit) {
-    let ripperName;
-    if (job.ripper) {
-        ripperName = job.ripper;
-    } else {
-        if (idsplit[0] === "0") {
-            ripperName = "Local";
-        } else {
-            ripperName = "";
-        }
-    }
-    return ripperName;
-}
-
-function addJobItem(job, authenticated) {
-    // Local server or remote
-    const idsplit = String(job.job_id).split("_");
-    const jobHref = (idsplit[1] === undefined)
-        ? `/jobdetail?job_id=${encodeURIComponent(job.job_id)}`
-        : `${safeUrl(job.server_url, "")}/jobdetail?job_id=${encodeURIComponent(idsplit[1])}`;
-    const cardId = escapeHtml(job.job_id);
-    let x = `<div class="col-md-4" id="jobId${cardId}"><div class="card m-3 mx-auto">`;
-    x += `<div class="card-header row no-gutters justify-content-center"><strong id="jobId${cardId}_header">${escapeHtml(titleManual(job))}</strong></div>`;
-    x += `<div class="job-card-body">`;
-    x += `<div class="job-card-poster"><a href="${escapeHtml(jobHref)}">${posterCheck(job)}</a></div>`;
-    x += buildMiddleSection(job);
-    x += buildRightSection(job, idsplit, authenticated);
-    x += playlistPickerHtml(job, idsplit);
-    x += jobErrorsHtml(job, jobHref);
-    x += "</div></div></div>";
-    return x;
 }
 
 function escapeHtml(text) {
@@ -84,74 +48,9 @@ function jobErrorsText(job) {
     return job && job.errors && job.errors !== "None" ? String(job.errors) : "";
 }
 
-/* Warning box on a Home card: at most two lines, then a link to the full text. */
-function jobErrorsHtml(job, jobHref) {
-    const errors = jobErrorsText(job);
-    const hidden = errors ? "" : " hidden";
-    const jid = escapeHtml(job.job_id);
-    const link = jobHref
-        ? `<a class="d-block small mt-1" href="${escapeHtml(jobHref)}">See Job Details</a>` : "";
-    return `<div class="job-card-warning alert alert-warning mb-0"${hidden} id="jobId${jid}_errors" role="status">` +
-        `<span id="jobId${jid}_errors_text" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(errors)}</span>${link}</div>`;
-}
-
-/* Line under the card's progress bar: "Speed: 85 fps (Average 92 fps)". */
-function fpsText(job) {
-    const cur = Number(job.cur_fps);
-    const avg = Number(job.avg_fps);
-    if (!(cur > 0)) {
-        return "";
-    }
-    const average = avg > 0 ? ` (Average ${Math.round(avg)} fps)` : "";
-    return `${Math.round(cur)} fps${average}`;
-}
-
 function hasText(value) {
     return value !== undefined && value !== null && String(value).trim() !== "" &&
         !["none", "null", "unknown"].includes(String(value).trim().toLowerCase());
-}
-
-/* True when the card shows a progress bar (ripping, transcoding, or an audio CD in progress). */
-function progressBarShown(job) {
-    const rippingBar = job.status === "ripping" && hasText(job.progress);
-    const transcodeBar = (job.status === "transcoding" || job.status === "waiting_transcode") && hasText(job.progress);
-    const musicBar = job.disctype === "music" && hasText(job.stage);
-    return Boolean(rippingBar || transcodeBar || musicBar);
-}
-
-function transcodingCheck(job) {
-    let x = "";
-    const transcodeBar = job.status === "transcoding" || job.status === "waiting_transcode";
-    if (progressBarShown(job)) {
-        const jid = escapeHtml(job.job_id);
-        const pct = Number(job.progress_round) || 0;
-        const stage = hasText(job.stage) ? escapeMultiline(job.stage) : "";
-        x += `<div id="jobId${jid}_stage"${stage ? "" : " hidden"}>${stage}</div>`;
-        x += `<div id="jobId${jid}_progress" >`;
-        x += `<div class="progress">
-                <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar"
-                aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"
-                style="width: ${pct}%;">
-                    <small class="justify-content-center d-flex position-absolute w-100">
-                        ${escapeHtml(job.progress)}%
-                    </small>
-                </div>
-              </div></div>`;
-        const eta = hasText(job.eta) ? escapeHtml(job.eta) : "";
-        x += `<div id="jobId${jid}_eta"${eta ? "" : " hidden"}>${eta}</div>`;
-        if (transcodeBar) {
-            const speed = fpsText(job);
-            x += `<div id="jobId${jid}_speed"${speed ? "" : " hidden"}><strong>Speed: </strong>${escapeHtml(speed)}</div>`;
-        }
-    }
-    // Date and time follow Settings (Date Format and Clock Format); the server formats them.
-    if (job.start_display) {
-        x += `<div><strong>Started: </strong>${escapeHtml(job.start_display)}</div>`;
-    }
-    if (hasText(job.job_length)) {
-        x += `<div><strong>Duration: </strong>${escapeHtml(job.job_length)}</div>`;
-    }
-    return x;
 }
 
 function isMusicJob(job) {
@@ -226,21 +125,6 @@ function jobCoverHtml(job, extraClass, imgAttrs) {
     return `<span class="${escapeHtml(jobCoverClass(job, extraClass))}"><img${id} src="${escapeHtml(jobPosterSrc(job))}" alt="" loading="lazy"${onerror}></span>`;
 }
 
-function musicCheck(job, idsplit) {
-    let x = "";
-    if (!isMusicJob(job)) {
-        const jid = encodeURIComponent(idsplit[1]);
-        x = `<a href="titlesearch?job_id=${jid}" class="btn btn-sm btn-primary">Title Search</a>
-             <a href="customTitle?job_id=${jid}" class="btn btn-sm btn-primary">Custom Title</a>
-             <a href="changeparams?config_id=${jid}" class="btn btn-sm btn-primary">Edit Rip Settings</a>`;
-    }
-    return x;
-}
-
-function posterCheck(job) {
-    return jobCoverHtml(job, "job-cover-lg", {id: `jobId${job.job_id}_poster_url`});
-}
-
 const STATUS_LABELS = {
     success: "Completed",
     fail: "Failed",
@@ -248,6 +132,7 @@ const STATUS_LABELS = {
     waiting_playlist: "Pick Title",
     active: "Starting",
     ripping: "Ripping",
+    finishing: "Finishing",
     waiting: "Waiting",
     info: "Reading Disc",
     transcoding: "Transcoding",
@@ -409,58 +294,6 @@ function playlistPickerHtml(job, idsplit) {
     </div>`;
 }
 
-function buildMiddleSection(job) {
-    let x;
-    x = "<div class=\"job-card-details\"><div class=\"card-body px-1 py-1\">";
-    const jid = escapeHtml(job.job_id);
-    x += `<div id="jobId${jid}_video_type"><strong>Type: </strong>${escapeHtml(jobTypeLabel(job))}</div>`;
-    const drive = hasText(job.drive_name) ? escapeHtml(job.drive_name) : "";
-    x += `<div id="jobId${jid}_drive"${drive ? "" : " hidden"}><strong>Drive: </strong>${drive}</div>`;
-    x += `<div><strong>Status: </strong>${statusBadgeHtml("jobId" + job.job_id + "_status", job.status, job)}</div>`;
-    x += `<div id="jobId${jid}_progress_section">${transcodingCheck(job)}</div></div></div>`;
-    return x;
-}
-
-function onHomeJobList() {
-    return Boolean(document.getElementById("joblist"));
-}
-
-function buildRightSection(job, idsplit, authenticated) {
-    let x;
-    if (idsplit[1] === undefined) {
-        idsplit[0] = "0";
-        idsplit[1] = job.job_id;
-    }
-    x = "<div class=\"job-card-side\">";
-    x += `<div class="card-body px-2 py-1">`;
-    const onHome = onHomeJobList();
-    const showActions = onHome ? authenticated === true : true;
-    if (showActions) {
-        const hideRemote = onHome && idsplit[0] !== "0" ? "style=\"display: none;\"" : "";
-        const jidAttr = escapeHtml(idsplit[1]);
-        const jidUrl = encodeURIComponent(idsplit[1]);
-        const logUrl = `logs?logfile=${encodeURIComponent(job.logfile || "")}&mode=full`;
-        x += `<div class="btn-group-vertical job-actions" role="group" aria-label="buttons" ${hideRemote}>`;
-        if (onHome) {
-            x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="abandon" data-jobid="${jidAttr}"
-              data-href="json?job=${jidUrl}&amp;mode=abandon">Abandon Job</button>
-              <a href="${logUrl}" class="btn btn-sm btn-primary">View Log</a>`;
-            if (typeof isMusicJob === "function" && isMusicJob(job)) {
-                x += `<a href="titlesearch?job_id=${jidUrl}" class="btn btn-sm btn-primary">Title Search</a>
-              <a href="customTitle?job_id=${jidUrl}" class="btn btn-sm btn-primary">Custom Title</a>`;
-            }
-        } else {
-            x += `<button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="delete" data-jobid="${jidAttr}"
-              data-href="json?job=${jidUrl}&amp;mode=delete">Delete Job</button>
-              <a href="${logUrl}" class="btn btn-sm btn-primary">View Log</a>`;
-        }
-        x += `</div>`;
-    }
-    x += `</div></div>`;
-    return x;
-}
-
-
 const ABANDON_TEXT = "The rip stops and the disc is ejected. This can't be undone.";
 
 function updateModal(modal, modalTitle = "", modalBody = "") {
@@ -471,7 +304,7 @@ function updateModal(modal, modalTitle = "", modalBody = "") {
             break;
         case "delete":
             modalTitle = "Delete This Job Forever?";
-            modalBody = "The job is removed from History. This can't be undone.";
+            modalBody = "The job is removed from History. Files in your library are not touched.";
             break;
         case "search":
             modalTitle = "Search the Database";
