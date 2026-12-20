@@ -72,6 +72,7 @@ def load_or_create_secret_key(secret_path, environ=None):
 
 HIDDEN_SETTING_KEYS = frozenset({
     "UNIDENTIFIED_EJECT",
+    "APPRISE",  # file location; its services are edited on the Notifications tab
 })
 
 # Settings ARM no longer uses. They are dropped from arm.yaml the next time

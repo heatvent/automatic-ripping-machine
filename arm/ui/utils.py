@@ -579,33 +579,6 @@ def build_arm_cfg(form_data, comments):
     return arm_cfg
 
 
-def build_apprise_cfg(form_data):
-    """
-    Main function for saving new updated apprise.yaml\n
-    Only keys already present in apprise.yaml are written.
-    :param form_data: post data
-    :return: full new apprise.yaml as a String
-    """
-    app.logger.debug("save_apprise: START")
-    current_cfg = cfg.apprise_config if isinstance(cfg.apprise_config, dict) else {}
-    merged = dict(current_cfg)
-    for key, value in form_data.items():
-        # Skip the Cross Site Request Forgery (CSRF) token
-        if key == "csrf_token":
-            continue
-        if key not in current_cfg or not security.yaml_key_ok(key):
-            app.logger.warning(f"save_apprise: ignoring unknown setting [{str(key)[:64]}]")
-            continue
-        merged[key] = security.restore_secret(value, current_cfg.get(key))
-    apprise_cfg = "\n\n"
-    for key, value in merged.items():
-        if not security.yaml_key_ok(key):
-            continue
-        apprise_cfg += f"{key}: {security.yaml_scalar(setting_value_as_text(value))}\n"
-    app.logger.debug("save_apprise: FINISH")
-    return apprise_cfg
-
-
 def atomic_write_text(path, content):
     """Write a text file via a temp file + rename, keeping path.bak."""
     import tempfile
@@ -634,10 +607,9 @@ def write_arm_yaml(content, path=None):
 
 
 def write_apprise_yaml(content, path=None):
-    """Validate and atomically write apprise.yaml (keeps apprise.yaml.bak)."""
+    """Validate and atomically write the notification services file (keeps a .bak)."""
     target = path or cfg.apprise_config_path
-    current = cfg.apprise_config if isinstance(cfg.apprise_config, dict) else {}
-    return security.safe_write_yaml(target, content, required_keys=[key for key in current.keys() if security.yaml_key_ok(key)])
+    return security.safe_write_yaml(target, content, required_keys=["URLS"])
 
 
 def get_processor_name():

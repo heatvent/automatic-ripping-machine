@@ -115,7 +115,8 @@ def notify(job, title: str, body: str):
 
     This does not write an in-app inbox. Home and History are the on-machine
     view of jobs; Settings → Notifications only configures these remote sends.
-    Failures are logged and ripping continues.
+    Failures are logged and ripping continues. Returns True if a service
+    accepted the message.
     """
 
     # Prepend Site Name if configured
@@ -128,13 +129,12 @@ def notify(job, title: str, body: str):
 
     logging.debug(f"apprise message, title: {title} body: {body}")
 
-    # Apprise URLs from the config set on the Notifications page
-    if cfg.arm_config["APPRISE"] != "":
-        try:
-            apprise_bulk.apprise_notify(cfg.arm_config["APPRISE"], title, body)
-            logging.debug(f"apprise-config: {cfg.arm_config['APPRISE']}")
-        except Exception as error:  # noqa: E722
-            logging.error(f"Failed sending apprise notifications. {error}")
+    # The services listed on Settings > System > Notifications
+    try:
+        return apprise_bulk.send(cfg.apprise_config, title, body)
+    except Exception as error:  # noqa: BLE001 - never fail a rip over a notification
+        logging.error(f"Failed sending notifications: {error}")
+        return False
 
 
 def notify_entry(job):

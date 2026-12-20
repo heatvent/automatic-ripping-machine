@@ -120,9 +120,10 @@ class TestSettingMeta(unittest.TestCase):
         self.assertNotIn("ARM_NAME", ripper_keys)
         self.assertIn("MKV_ARGS", ripper_keys)
         self.assertIn("CUSTOM_EXTRA", ripper_keys)
-        self.assertIn("APPRISE", notify_keys)
         self.assertIn("NOTIFY_RIP", notify_keys)
-        self.assertNotIn("UNIDENTIFIED_EJECT", general_keys + ripper_keys + notify_keys)
+        hidden = ("UNIDENTIFIED_EJECT", "APPRISE")
+        for key in hidden:
+            self.assertNotIn(key, general_keys + ripper_keys + notify_keys)
 
     def test_general_groups_split_identity_and_logging(self):
         settings = {
@@ -142,7 +143,7 @@ class TestSettingMeta(unittest.TestCase):
         ])
         self.assertEqual(by_id["logging"], ["LOGLEVEL", "LOGLIFE"])
 
-    def test_notify_page_is_apprise_only(self):
+    def test_notify_page_has_only_when_to_notify(self):
         settings = {
             "NOTIFY_RIP": "true",
             "NOTIFY_TRANSCODE": "true",
@@ -151,9 +152,8 @@ class TestSettingMeta(unittest.TestCase):
         }
         pages = page_setting_groups(settings)
         titles = [title for _, title, _ in pages["notify"]]
-        self.assertEqual(titles, ["When to Notify", "Apprise File"])
+        self.assertEqual(titles, ["When to Notify"])
         by_id = {group_id: keys for group_id, _, keys in pages["notify"]}
-        self.assertEqual(by_id["apprise"], ["APPRISE"])
         self.assertNotIn("APPRISE", by_id["when"])
 
     def test_ripper_groups_and_cd_title_source(self):

@@ -52,7 +52,7 @@ SETTING_LABELS = {
     "NOTIFY_JOBID": "Include Job ID",
     "OMDB_API_KEY": "OMDb API Key",
     "TMDB_API_KEY": "TMDb API Key",
-    "APPRISE": "Apprise Config File",
+    "APPRISE": "Notification Services File",
     "index_refresh": "Home Refresh Interval (Milliseconds)",
     "database_limit": "History per Page",
     # Unused leftover; hidden on the Web UI form. Label kept for comments.json.
@@ -118,9 +118,6 @@ NOTIFY_SETTING_GROUPS = (
     ("when", "When to Notify", (
         "NOTIFY_RIP", "NOTIFY_TRANSCODE", "NOTIFY_JOBID",
     )),
-    ("apprise", "Apprise File", (
-        "APPRISE",
-    )),
 )
 
 SETTING_GROUPS = GENERAL_SETTING_GROUPS + RIPPER_SETTING_GROUPS + NOTIFY_SETTING_GROUPS
@@ -140,15 +137,9 @@ INTEGER_SETTING_KEYS = frozenset({
 PORT_SETTING_KEYS = frozenset({"WEBSERVER_PORT"})
 
 
-# Words in generated labels (mostly notification service tokens) that read
-# better in their usual spelling.
+# Words in generated labels that read better in their usual spelling.
 _LABEL_WORDS = {
     "Id": "ID", "Api": "API", "Apikey": "API Key", "Url": "URL", "Pass": "Password",
-    "Tokena": "Token A", "Tokenb": "Token B", "Tokenc": "Token C",
-    "Projectid": "Project ID", "Tenantid": "Tenant ID", "Serverkey": "Server Key",
-    "Providerkey": "Provider Key", "Phoneno": "Phone Number", "Frommail": "From Email",
-    "Adminuser": "Admin User", "Adminpass": "Admin Password", "Accountemail": "Account Email",
-    "Messagehook": "Message Hook", "Botname": "Bot Name", "Msteams": "Microsoft Teams",
 }
 
 

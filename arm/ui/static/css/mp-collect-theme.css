@@ -1400,10 +1400,6 @@ html[data-theme="dark"] #footer a:hover {
   margin: 0.2rem 0;
 }
 
-#appriseCfg:not(.show-unused) .apprise-unused {
-  display: none;
-}
-
 .settings-toc {
   display: flex;
   flex-wrap: wrap;

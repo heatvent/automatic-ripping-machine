@@ -62,6 +62,7 @@ from arm.ui.settings import maintenance as maint
 from arm.ui.settings.backup_zip import BackupError
 from arm.ui.settings import rip_profile as profile_utils
 import arm.ripper.utils as ripper_utils
+from arm.ripper import apprise_bulk
 
 route_settings = Blueprint('route_settings', __name__,
                            template_folder='templates',
@@ -194,7 +195,8 @@ def settings():
     return render_template("settings/settings.html",
                            settings=cfg.arm_config,
                            ui_settings=armui_cfg,
-                           apprise_cfg=cfg.apprise_config,
+                           apprise_services=[apprise_bulk.mask_url(url)
+                                             for url in apprise_bulk.service_urls(cfg.apprise_config)],
                            form=form,
                            jsoncomments=comments,
                            abcde_cfg=cfg.abcde_config,
@@ -550,27 +552,41 @@ def save_apprise_cfg():
     """
     Page - save_apprise_cfg
     Method - POST
-    Overview - Save 'Apprise Config' page settings to database. Not a user page
+    Overview - Remove ticked notification services and add new Apprise URLs
+    (one per line). Not a user page.
     """
-    success = False
-    # Since we can't be sure of any values, we can't validate it
-    if request.method == 'POST':
-        # Save updated apprise.yaml
-        # Build the new arm.yaml with updated values from the user
-        apprise_cfg = ui_utils.build_apprise_cfg(request.form.to_dict())
+    form = AbcdeForm()  # CSRF check only
+    if not form.validate_on_submit():
+        return {'success': False, 'errors': _first_form_errors(form), 'form': 'notifications'}
+    urls = apprise_bulk.service_urls(cfg.apprise_config)
+    remove = set()
+    for raw in request.form.getlist("remove"):
         try:
-            ui_utils.write_apprise_yaml(apprise_cfg)
-            success = True
-            importlib.reload(cfg)
-        except ValueError as e:
-            app.logger.error(f"Refusing to write an invalid {cfg.apprise_config_path}: {e}")
-        except OSError as e:
-            app.logger.error(f"{cfg.apprise_config_path} is read-only", exc_info=e)
-    # If we get to here there was no post data
-    apprise_out = cfg.apprise_config
-    if isinstance(apprise_out, dict):
-        apprise_out = {k: security.mask_secret(v) if v else v for k, v in apprise_out.items()}
-    return {'success': success, 'settings': apprise_out, 'form': 'Apprise config'}
+            remove.add(int(raw))
+        except ValueError:
+            continue
+    kept = [url for index, url in enumerate(urls) if index not in remove]
+    added = [line.strip() for line in str(request.form.get("add") or "").splitlines() if line.strip()]
+    for line in added:
+        error = apprise_bulk.url_error(line)
+        if error:
+            return {'success': False, 'errors': {'add': f"{apprise_bulk.mask_url(line)}: {error}"},
+                    'form': 'notifications'}
+    new_urls = kept + [url for url in added if url not in kept]
+    changed = new_urls != urls or "URLS" not in (cfg.apprise_config or {})
+    if not changed:
+        return {'success': True, 'services_changed': False, 'form': 'notifications'}
+    try:
+        ui_utils.write_apprise_yaml(apprise_bulk.file_text(new_urls))
+        importlib.reload(cfg)
+    except ValueError as err:
+        app.logger.error(f"Refusing to write an invalid {cfg.apprise_config_path}: {err}")
+        return {'success': False, 'form': 'notifications'}
+    except OSError as err:
+        app.logger.error(f"{cfg.apprise_config_path} could not be written", exc_info=err)
+        return {'success': False, 'form': 'notifications'}
+    app.logger.info(f"Notification services saved: {len(new_urls)} service(s).")
+    return {'success': True, 'services_changed': True, 'form': 'notifications'}
 
 
 @route_settings.route('/systeminfo', methods=['POST'])
@@ -756,8 +772,12 @@ def testapprise():
     url = notification_test_url(cfg.arm_config)
     if url:
         message += f" Open ARM: {url}"
-    ripper_utils.notify(None, "Test Notification", message)
-    flash("Test Notification Sent", "success")
+    if not apprise_bulk.service_urls(cfg.apprise_config):
+        flash("Add a notification service first, then send a test.", "warning")
+    elif ripper_utils.notify(None, "Test Notification", message):
+        flash("Test Notification Sent", "success")
+    else:
+        flash("The Test Notification Was Not Delivered. Check the service URLs and the ARM log.", "danger")
     return redirect_to_settings_tab("notifications")
 
 

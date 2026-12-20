@@ -1,40 +1,41 @@
 {% from 'macros/settings.html' import setting_caption %}
 <section class="settings-section" id="apprise-config">
-    <h5>Service Tokens</h5>
-    <p class="text-muted">
-        These tokens are kept in a separate notification services file, not with the other settings.
-        Fill in only the services you use.
+    <h5>Services</h5>
+    <p class="settings-section-note">
+        ARM sends notifications through <a href="https://github.com/caronc/apprise/wiki" target="_blank" rel="noopener">Apprise</a>,
+        which reaches phones, email, chat and smart-home apps. Add a service as one Apprise URL per line, for example
+        <code>ntfys://ntfy.sh/my-arm-topic</code> (ntfy app), <code>pover://user_key@app_token</code> (Pushover),
+        <code>mailtos://user:app_password@gmail.com</code> (email) or
+        <code>hassios://homeassistant.local/long_lived_token</code> (Home Assistant).
     </p>
-    <form method="post" action="/testapprise" class="d-inline">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-primary mb-3">Send Test Notification</button>
-    </form>
     <form id="appriseCfg" name="appriseCfg" method="post" action=""
           data-read-only="{{ '1' if apprise_read_only else '0' }}">
         {{ form.hidden_tag() }}
-        {% set ns = namespace(unused=0) %}
-        {% for k, v in apprise_cfg.items() %}
-        {% if not v %}{% set ns.unused = ns.unused + 1 %}{% endif %}
-        <div class="setting-block{% if not v %} apprise-unused{% endif %}">
-        <div class="input-group mb-1">
-            {{ setting_caption(k, setting_label(k)) }}
-            <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}"
-                   placeholder="Unchanged"
-                   value="{{ v|mask_secret }}" aria-describedby="{{ k }}"
-                   autocomplete="off"
-                   {% if apprise_read_only %}
-                     disabled="" title="Notification Services File Is Read-Only"
-                   {% endif %}>
-        </div>
-        </div>
-        {% endfor %}
-        {% if ns.unused %}
-        <p class="mb-0">
-            <button type="button" class="btn btn-link btn-sm px-0" id="appriseShowUnused"
-                    data-show-label="Show {{ ns.unused }} Unused Services">
-                Show {{ ns.unused }} Unused Services
-            </button>
-        </p>
+        {% if apprise_services %}
+        <ul class="list-unstyled mb-3" aria-label="Saved notification services">
+            {% for service in apprise_services %}
+            <li class="d-flex align-items-center mb-1">
+                <code class="mr-3">{{ service }}</code>
+                <label class="mb-0 small">
+                    <input type="checkbox" name="remove" value="{{ loop.index0 }}"
+                           {% if apprise_read_only %}disabled{% endif %}> Remove
+                </label>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted">No services yet, so ARM isn't sending any notifications.</p>
         {% endif %}
+        <div class="setting-block">
+            <label for="appriseAdd" class="mb-1">Add Services</label>
+            <textarea id="appriseAdd" name="add" rows="3" class="form-control" autocomplete="off" spellcheck="false"
+                      placeholder="One Apprise URL per line"
+                      {% if apprise_read_only %}disabled title="Notification Services File Is Read-Only"{% endif %}></textarea>
+            <div class="invalid-feedback setting-error" data-error-for="add" hidden></div>
+        </div>
+    </form>
+    <form method="post" action="/testapprise" class="mt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-primary btn-sm">Send Test Notification</button>
     </form>
 </section>

@@ -184,6 +184,11 @@
                         return;
                     }
                     sendSettings(appriseForm, "/save_apprise_cfg", function (appriseData) {
+                        if (appriseData && appriseData.services_changed) {
+                            // Show the new list of services (masked)
+                            window.location.reload();
+                            return;
+                        }
                         showSaveSuccess(mergeSaveFlags(yamlData, appriseData));
                     });
                 };
@@ -267,14 +272,6 @@
             }
             showSettingsTabFromHash();
             $(window).on("hashchange", showSettingsTabFromHash);
-            $("#appriseShowUnused").on("click", function () {
-                var form = document.getElementById("appriseCfg");
-                if (!form) {
-                    return;
-                }
-                var shown = form.classList.toggle("show-unused");
-                this.textContent = shown ? "Hide Unused Services" : this.getAttribute("data-show-label");
-            });
             $("#myTab a[data-toggle='tab']").on("shown.bs.tab", function (e) {
                 var href = e.target.getAttribute("href");
                 if (href && history.replaceState) {

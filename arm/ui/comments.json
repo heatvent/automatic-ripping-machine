@@ -5,7 +5,7 @@
     "WEB_SERVER": "##################\n##  Web Server  ##\n##################",
     "MAKE_MKV": "########################\n## MakeMKV Parameters ##\n########################",
     "NOTIFY_PERMS": "#############################\n## Notification Parameters ##\n#############################",
-    "APPRISE": "#################################################\n##            APPRISE NOTIFICATIONS            ##\n#################################################"
+    "APPRISE": "###################\n## Notifications ##\n###################"
   },
   "ARM_NAME": "# Name shown for this ARM machine.\n# Appears in notification titles as [Machine Name] when it is not empty.\n# Useful if you run more than one ARM instance.\n# Example: Living Room",
   "PREVENT_99": "# Stop the job when a DVD uses the Title 99 copy protection (dozens of fake titles).\n# Options: Yes or No.\n# Yes: stop without ripping when 99 titles are found.\n# No: rip anyway. Ripping can hang or crash on some of these discs.",
@@ -49,7 +49,7 @@
   "NOTIFY_JOBID": "# Add the job number to notification titles.\n# Options: Yes or No.",
   "OMDB_API_KEY": "# API key from https://omdbapi.com/ used when Metadata Provider is OMDb.",
   "TMDB_API_KEY": "# API key from https://www.themoviedb.org/ used when Metadata Provider is TMDb.",
-  "APPRISE": "# Path to the Apprise file that lists your notification services (Pushover, email, Home Assistant and many more).\n# Leave empty to send no notifications. Docker default: /etc/arm/config/apprise.yaml",
+  "APPRISE": "# Location of the notification services file (one Apprise URL per entry).\n# Empty means /etc/arm/config/apprise.yaml. Add and remove services on Settings > System > Notifications.",
   "index_refresh": "# How often the Home page polls for job updates.\n# Unit: milliseconds. Default: 2000 (every 2 seconds).\n# Minimum: 500. Use a larger number if the page feels busy.",
   "use_icons": "# Legacy UI option. Stored as true or false.\n# The current interface does not switch between icons and text based on this value.",
   "save_remote_images": "# Legacy UI option. Stored as true or false.\n# Intended to copy remote posters locally. The current UI does not apply this setting.",

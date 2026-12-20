@@ -1,16 +1,116 @@
-"""File to hold all functions pertaining to apprise"""
+"""Notifications through Apprise: one list of service URLs.
+
+The notification services file (apprise.yaml) holds a single key, URLS: a
+list of Apprise URLs such as ``ntfys://ntfy.sh/my-topic`` or
+``pover://user@token``. Files in the old format (one key per service token)
+are read and turned into URLs, and are written in the new format the next
+time Notifications is saved.
+"""
 import logging
-import yaml
+from collections import defaultdict
+
 import apprise
 
+URLS_KEY = "URLS"
+FILE_HEADER = (
+    "# ARM notification services: one Apprise URL per entry.\n"
+    "# Edit them on Settings > System > Notifications.\n"
+    "# URL formats: https://github.com/caronc/apprise/wiki\n"
+)
 
-# TODO: Refactor this to leverage apprise_config stored in config.py
-def build_apprise_sent(cfg):
-    """
-    Build dict for processing
-    :param cfg: apprise.yaml loaded as dict
-    :return: dict with key -> link
-    """
+
+def service_urls(apprise_cfg):
+    """Apprise URLs from the loaded notification services file (either format)."""
+    if not isinstance(apprise_cfg, dict):
+        return []
+    if URLS_KEY in apprise_cfg:
+        urls = apprise_cfg.get(URLS_KEY) or []
+        if isinstance(urls, str):
+            urls = [urls]
+        return [str(url).strip() for url in urls if str(url or "").strip()]
+    return legacy_urls(apprise_cfg)
+
+
+def legacy_urls(apprise_cfg):
+    """URLs for the services filled in an old-format apprise.yaml."""
+    cfg = defaultdict(str, {key: ("" if value is None else str(value)) for key, value in apprise_cfg.items()})
+    urls = [url for key, url in _legacy_service_map(cfg).items() if cfg[key].strip()]
+    ntfy = _legacy_ntfy_url(cfg)
+    if ntfy:
+        urls.append(ntfy)
+    return urls
+
+
+def url_error(url):
+    """None if Apprise understands ``url``, else a short message."""
+    text = str(url or "").strip()
+    if not text:
+        return "Enter an Apprise URL."
+    if any(char.isspace() for char in text):
+        return "An Apprise URL has no spaces."
+    if not apprise.Apprise().add(text):
+        return "Apprise doesn't recognise this URL. Check its format on the Apprise wiki."
+    return None
+
+
+def mask_url(url):
+    """Service URL with its secrets hidden, for display: scheme and last 4 characters."""
+    text = str(url or "").strip()
+    scheme, sep, rest = text.partition("://")
+    if not sep:
+        return "\u2026" + text[-4:] if len(text) > 4 else "\u2026"
+    return f"{scheme}://\u2026{rest[-4:]}" if len(rest) > 8 else f"{scheme}://\u2026"
+
+
+def file_text(urls):
+    """Contents of the notification services file for ``urls``."""
+    import yaml
+    return FILE_HEADER + yaml.safe_dump({URLS_KEY: list(urls)}, default_flow_style=False, sort_keys=False)
+
+
+def send(apprise_cfg, title, body):
+    """Send to every configured service. True if at least one accepted it."""
+    urls = service_urls(apprise_cfg)
+    if not urls:
+        logging.debug("No notification services are set up; nothing sent.")
+        return False
+    apobj = apprise.Apprise()
+    for url in urls:
+        if not apobj.add(url):
+            logging.warning(f"Skipping a notification service Apprise doesn't recognise ({mask_url(url)}).")
+    if not len(apobj):
+        return False
+    try:
+        sent = bool(apobj.notify(body, title=title))
+    except Exception as error:  # noqa: BLE001 - never fail a rip over a notification
+        logging.error(f"Sending notifications failed: {error}")
+        return False
+    if not sent:
+        logging.warning("No notification service accepted the message.")
+    return sent
+
+
+def _legacy_ntfy_url(cfg):
+    """ntfy URL from the old NTFY_* keys, or ''."""
+    topic = cfg["NTFY_TOPIC"].strip()
+    if not topic:
+        return ""
+    scheme, host = "ntfy://", cfg["NTFY_URL"].strip()
+    if host.startswith("https://"):
+        scheme, host = "ntfys://", host[len("https://"):]
+    elif host.startswith("http://"):
+        host = host[len("http://"):]
+    host = host.rstrip("/")
+    user, password = cfg["NTFY_USER"].strip(), cfg["NTFY_PASS"].strip()
+    if not host:
+        return scheme + topic
+    auth = f"{user}:{password}@" if user and password else (f"{user}@" if user else "")
+    port = cfg["NTFY_PORT"].strip()
+    return f"{scheme}{auth}{host}{':' + port if port else ''}/{topic}"
+
+
+def _legacy_service_map(cfg):
+    """{old apprise.yaml key: Apprise URL} built from the old per-service keys."""
     apprise_dict = {
         'BOXCAR_KEY': 'boxcar://' + str(cfg['BOXCAR_KEY']) + "/" + str(cfg['BOXCAR_SECRET']),
         'DISCORD_WEBHOOK_ID': 'discord://' + str(cfg['DISCORD_WEBHOOK_ID']) + "/" + str(cfg['DISCORD_TOKEN']),
@@ -71,75 +171,3 @@ def build_apprise_sent(cfg):
 
     }
     return apprise_dict
-
-
-def apprise_notify(apprise_cfg, title, body):
-    """
-    APPRISE NOTIFICATIONS\n
-    :param apprise_cfg: The full path to the apprise.yaml file
-    :param title: the message title
-    :param body: the main body of the message
-    :return: None
-    """
-    with open(apprise_cfg, "r") as yaml_file:
-        cfg = yaml.safe_load(yaml_file)
-
-    sent_cfg = build_apprise_sent(cfg)
-    for host, string in sent_cfg.items():
-        try:
-            #  logging.debug(f"trying to send apprise to {host}")
-            if cfg[host] != "":
-                # Create an Apprise instance
-                apobj = apprise.Apprise()
-                apobj.add(string)
-                apobj.notify(body, title=title)
-                logging.debug(f"Sent apprise to {host} was successful")
-        except Exception as error:  # noqa: E722
-            logging.error(f"Failed sending {host} apprise notification.  continuing  processing...{error}")
-
-    ntfy_notify(cfg, title, body)
-
-
-def ntfy_notify(cfg, title, body):
-    # ntfy can require additional processing to make https work.
-    # In addition, there are multiple available valid schemes.
-    if cfg['NTFY_TOPIC'] != "":
-        try:
-            apobj = apprise.Apprise()
-            ntfy_serverstring = 'ntfy://'
-
-            host = cfg['NTFY_URL']
-
-            if host.startswith("https://"):
-                ntfy_serverstring = 'ntfys://'
-                host = host.replace("https://", "")
-
-            if host.startswith("http://"):
-                host = host.replace("http://", "")
-
-            if cfg['NTFY_USER'] != "" and cfg['NTFY_PASS'] != "" and host != "":
-                ntfy_serverstring += cfg['NTFY_USER'] + ':' + cfg['NTFY_PASS'] + '@' + host
-
-            elif cfg['NTFY_USER'] != "" and host != "":
-                ntfy_serverstring += cfg['NTFY_USER'] + '@' + host
-
-            elif host != "":
-                ntfy_serverstring += host
-
-            if host != "" and cfg['NTFY_PORT'] != "":
-                ntfy_serverstring += ':' + str(cfg['NTFY_PORT']) + '/'
-            else:
-                if ntfy_serverstring != 'ntfy://':
-                    ntfy_serverstring += '/'
-
-            ntfy_serverstring += cfg['NTFY_TOPIC']
-
-            print(ntfy_serverstring)
-            apobj.add(ntfy_serverstring)
-            apobj.notify(
-                body,
-                title=title,
-            )
-            logging.debug("Sent apprise to ntfy was successful")
-        except Exception as error:  # noqa: E722
-            logging.error(f"Failed sending ntfy apprise notification. Continuing  processing...{error}")
