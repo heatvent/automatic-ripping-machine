@@ -32,7 +32,7 @@ from arm.ripper.utils import (  # noqa: E402
     music_artist_album,
     prepare_abcde_names,
     promote_album_cover,
-    should_wait_for_manual,
+    wait_for_album_pick,
     stop_stray_abcde,
     track_meets_minlength,
 )
@@ -186,53 +186,33 @@ class TestFormatJobErrors(unittest.TestCase):
         self.assertEqual(format_job_errors(""), "")
 
 
-class TestShouldWaitForManual(unittest.TestCase):
-    def test_auto_drive_waits_too(self):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
-            manual_mode=False,
-            title_manual=None,
-        )
-        self.assertTrue(should_wait_for_manual(job))
+class TestAlbumPickWait(unittest.TestCase):
+    """Only an audio CD MusicBrainz couldn't name waits for a pick."""
 
-    def test_manual_drive_waits(self):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
-            manual_mode=True,
-            title_manual=None,
-        )
-        self.assertTrue(should_wait_for_manual(job))
+    def run_wait(self, **job_fields):
+        job = SimpleNamespace(disctype="music", hasnicetitle=False, title_manual=None, **job_fields)
+        with patch("arm.ripper.utils.database_updater") as updater, \
+                patch("arm.ripper.utils.time.sleep"), \
+                patch("arm.ripper.utils.db") as fake_db:
+            fake_db.session.refresh.side_effect = lambda j: setattr(j, "title_manual", "Piano Man")
+            wait_for_album_pick(job)
+        return updater
 
-    def test_music_cd_waits(self):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
-            disctype="music",
-            title_manual=None,
-        )
-        self.assertTrue(should_wait_for_manual(job))
+    def test_unidentified_cd_waits(self):
+        updater = self.run_wait()
+        self.assertEqual(updater.call_args_list[0].args[0], {"status": JobState.MANUAL_WAIT_STARTED.value})
 
-    def test_wait_disabled_skips(self):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=False, MANUAL_WAIT_TIME=60),
-            manual_mode=True,
-            title_manual=None,
-        )
-        self.assertFalse(should_wait_for_manual(job))
+    def test_identified_cd_starts_at_once(self):
+        job = SimpleNamespace(disctype="music", hasnicetitle=True, title_manual=None)
+        with patch("arm.ripper.utils.database_updater") as updater:
+            wait_for_album_pick(job)
+        updater.assert_not_called()
 
-    def test_title_already_picked_skips(self):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
-            title_manual="Piano Man",
-        )
-        self.assertFalse(should_wait_for_manual(job))
-
-    def test_zero_wait_time_skips(self):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=0),
-            title_manual=None,
-        )
-        self.assertFalse(should_wait_for_manual(job))
-
+    def test_movies_never_wait(self):
+        job = SimpleNamespace(disctype="bluray", hasnicetitle=False, title_manual=None)
+        with patch("arm.ripper.utils.database_updater") as updater:
+            wait_for_album_pick(job)
+        updater.assert_not_called()
 
 class TestClassifyDiscFromUdev(unittest.TestCase):
     def test_data_cdr_with_iso_is_data_not_music(self):
@@ -344,10 +324,15 @@ class TestTrackMeetsMinlength(unittest.TestCase):
         job = SimpleNamespace(config=None)
         self.assertTrue(track_meets_minlength(job, 30, "ABCDE"))
 
-    def test_uses_job_config_when_present(self):
-        job = SimpleNamespace(config=SimpleNamespace(MINLENGTH="600"))
-        self.assertFalse(track_meets_minlength(job, 291, "MakeMKV"))
-        self.assertTrue(track_meets_minlength(job, 601, "MakeMKV"))
+    def test_fixed_minimum_lengths(self):
+        movie = SimpleNamespace(video_type="movie", config=SimpleNamespace(MAINFEATURE=True))
+        self.assertFalse(track_meets_minlength(movie, 1100, "MakeMKV"))
+        self.assertTrue(track_meets_minlength(movie, 1300, "MakeMKV"))
+        whole = SimpleNamespace(video_type="movie", config=SimpleNamespace(MAINFEATURE=False))
+        self.assertTrue(track_meets_minlength(whole, 300, "MakeMKV"))
+        self.assertFalse(track_meets_minlength(whole, 60, "MakeMKV"))
+        series = SimpleNamespace(video_type="series", config=SimpleNamespace(MAINFEATURE=True))
+        self.assertTrue(track_meets_minlength(series, 300, "MakeMKV"))
 
     def test_missing_config_does_not_raise(self):
         job = SimpleNamespace(config=None)

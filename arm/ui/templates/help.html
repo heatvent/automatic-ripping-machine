@@ -11,7 +11,9 @@
 
     <h2>Movies and TV (Blu-ray and DVD)</h2>
     <ol>
-        <li><strong>Identify.</strong> ARM reads the disc and looks up the title and year on OMDb or TMDb.</li>
+        <li><strong>Identify.</strong> ARM reads the disc and looks up the title and year on OMDb or TMDb, then
+            starts ripping straight away. If the name is wrong, fix it on the job page while the disc rips;
+            ARM files the movie under the new name when it is done.</li>
         <li><strong>Pick the main title.</strong> With Main Movie Only on, ARM picks the title closest to the
             movie's official runtime. It only asks you when no title or several titles match (for example a
             theatrical and an extended cut). Home then shows Pick Title with a countdown: choose one, or let
@@ -31,6 +33,7 @@
     <h2>Audio CDs</h2>
     <p>
         Audio CDs are named from MusicBrainz (artist, album and track names) and ripped into your music library.
+        If MusicBrainz can't name a CD, ARM waits a minute so you can pick the album on the job page.
         Data discs (software, photos, backups) are ejected; ARM only rips movies, TV and audio CDs.
     </p>
 
@@ -43,10 +46,10 @@
         <dd>Every past job. Search, filter by result, open a job's log or delete old jobs. If a title is wrong,
             open the job and use Title Search or Custom Title to rename it.</dd>
         <dt>Settings</dt>
-        <dd>Start with <a href="rip_profile">Rip Profile</a>: the simple page for everyday choices (main movie or
-            whole disc, language, audio and subtitles). The tabs hold everything else:
-            General, Disc Drives, Movie Ripper, CD Ripper, Notifications, Maintenance (backup, restore and
-            clearing old jobs) and System Information. Hover over the info icon next to a setting for help.</dd>
+        <dd>Two pages. <a href="rip_profile">Rip Profile</a> is what ends up in each file: main movie or whole
+            disc, language, audio, subtitles and audio CDs. <a href="settings">System</a> is set once: General,
+            Disc Drives, Library &amp; Ripping, Notifications, Maintenance (backup, restore and clearing old jobs)
+            and System Information. Hover over the info icon next to a setting for help.</dd>
         <dt>Profile</dt>
         <dd>Click your username at the bottom of the sidebar to change your password or sign out.</dd>
     </dl>
@@ -69,14 +72,8 @@
     <h2>When the UI Asks to Reload</h2>
     <p>
         Most settings apply as soon as you save, starting with the next disc. A banner asks you to restart the
-        web UI only after changes to sign-in, the address or port, or child ARM servers. Rips in progress are
+        web UI only after changes to sign-in or the address or port. Rips in progress are
         not stopped. Changing the Web UI options on the General tab only needs a reload of the page.
-    </p>
-
-    <h2>Send Titles to the ARM DVD Database</h2>
-    <p>
-        Optional: you can <a href="send_movies">share your identified DVD titles</a> with the community database
-        that helps other ARM users identify discs. Nothing personal is sent.
     </p>
 
     {% include 'settings/help.html' %}

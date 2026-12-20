@@ -100,7 +100,7 @@ class TestPickMainTitle(unittest.TestCase):
     def test_longest_mode(self):
         tracks = [_track(0, 150 * 60, 30, 40), _track(1, 165 * 60, 12, 30), _track(2, 5 * 3600, 1, 5)]
         track, reason = pick_main_title(tracks, 150, "longest", 600, 4 * 3600)
-        self.assertEqual(track.track_number, "1")  # 5 h title is over MAXLENGTH
+        self.assertEqual(track.track_number, "1")  # 5 h title is over the maximum length
         self.assertIn("longest", reason)
 
     def test_matches_runtime(self):
@@ -208,7 +208,7 @@ class TestSelectMainTitle(unittest.TestCase):
         return SimpleNamespace(
             job_id=7, tracks=tracks, video_type=video_type, imdb_id=imdb_id,
             official_runtime=runtime, status="ripping", manual_start=False,
-            config=SimpleNamespace(MINLENGTH="600", MAXLENGTH="99999", WEBSERVER_PORT=8080),
+            config=SimpleNamespace(MAINFEATURE=True, WEBSERVER_PORT=8080),
         )
 
     @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 0})
@@ -321,7 +321,7 @@ class TestHomePicker(unittest.TestCase):
         tracks[1].process = True
         tracks[1].main_feature = True
         return SimpleNamespace(job_id=7, tracks=tracks, official_runtime=148,
-                               config=SimpleNamespace(MINLENGTH="600"))
+                               config=SimpleNamespace(MAINFEATURE=True))
 
     def test_versions_picker_lists_candidates(self):
         from arm.ui import json_api
@@ -335,7 +335,7 @@ class TestHomePicker(unittest.TestCase):
     def test_clone_disc_reason(self):
         from arm.ui import json_api
         job = SimpleNamespace(tracks=[_track(n, 7200) for n in range(4)],
-                              config=SimpleNamespace(MINLENGTH="600"))
+                              config=SimpleNamespace(MAINFEATURE=True))
         self.assertEqual(json_api.playlist_pick_reason(job), "clones")
 
 

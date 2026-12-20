@@ -14,12 +14,6 @@
             <div class="col-7">
                 <form id="changeParams" name="changeParams" action="" method="post" novalidate>
                     {{ form.hidden_tag() }}
-                    <div class="input-group mb-3 flex-nowrap">
-                        <div class="input-group-prepend">
-                            <span class="input-group-text">{{ form.RIPMETHOD.label }}</span>
-                        </div>
-                        {{ form.RIPMETHOD }}
-                    </div>
 
                     <div class="input-group mb-3 flex-nowrap">
                         <div class="input-group-prepend">
@@ -35,25 +29,7 @@
                         {{ form.MAINFEATURE(class="switch") }}
                     </div>
 
-                    <div class="input-group mb-3 flex-nowrap">
-                        <div class="input-group-prepend">
-                            <span class="input-group-text">{{ form.MINLENGTH.label }}</span>
-                        </div>
-                        {{ form.MINLENGTH }}
-                        <div class="invalid-tooltip" id="MINLENGTH_INVALID">
-                            Enter a whole number of seconds.
-                        </div>
-                    </div>
 
-                    <div class="input-group mb-3 flex-nowrap">
-                        <div class="input-group-prepend">
-                            <span class="input-group-text">{{ form.MAXLENGTH.label }}</span>
-                        </div>
-                        {{ form.MAXLENGTH }}
-                        <div id="MAXLENGTH_INVALID" class="invalid-tooltip">
-                            Enter a whole number of seconds.
-                        </div>
-                    </div>
                     <input name="mode" value="change_job_params" hidden>
                     <input name="config_id" value="{{ config.CONFIG_ID }}" hidden>
                     <button class="btn btn-info btn-lg btn-block" type="submit">Save</button>

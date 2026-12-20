@@ -74,11 +74,8 @@ def log_arm_params(job):
     logging.info("******************* End of ARM variables *******************")
     logging.info("******************* Logging config parameters *******************")
     for key in ("MAINFEATURE", "MAIN_TITLE_PICK", "MAIN_TITLE_ASK_SECONDS",
-                "MINLENGTH", "MAXLENGTH",
-                "VIDEOTYPE", "MANUAL_WAIT", "MANUAL_WAIT_TIME", "RIPMETHOD",
-                "MKV_ARGS", "DELRAWFILES", "RAW_PATH",
-                "COMPLETED_PATH", "EXTRAS_SUB", "EMBY_REFRESH", "EMBY_SERVER",
-                "EMBY_PORT", "NOTIFY_RIP", "NOTIFY_TRANSCODE",
+                "VIDEOTYPE", "MKV_ARGS", "DELRAWFILES", "RAW_PATH",
+                "COMPLETED_PATH", "EXTRAS_SUB", "NOTIFY_RIP", "NOTIFY_TRANSCODE",
                 "MAX_CONCURRENT_MAKEMKVINFO",
                 "MKV_LANG", "MKV_VIDEO", "MKV_AUDIO", "MKV_INCLUDE_CORE",
                 "MKV_EXCLUDE_COMMENTARY", "MKV_SUBTITLES"):
@@ -146,8 +143,7 @@ def main():
     logging.debug(f"Value of have_dupes: {have_dupes}")
 
     utils.notify_entry(job)
-    # Check if user has manual wait time enabled
-    utils.check_for_wait(job)
+    utils.wait_for_album_pick(job)
 
     log_arm_params(job)
     check_fstab()
@@ -159,15 +155,14 @@ def main():
 
     # Type: Music
     elif job.disctype == "music":
-        # A release picked during the manual wait replaces the automatic
+        # A release picked during the album pick replaces the automatic
         # identification (artist, album and track names).
         music_brainz.apply_manual_pick(job)
         if utils.rip_music(job, log_file):
-            # abcde is done with the disc; free the tray before notify/Emby work.
+            # abcde is done with the disc; free the tray before notifying.
             job.eject()
             utils.notify(job, constants.NOTIFY_RIP_COMPLETE,
                          f"{utils.notify_name(job)} is ready in your library.")
-            utils.scan_emby()
             job.status = JobState.SUCCESS.value
             db.session.commit()
         else:
@@ -239,7 +234,7 @@ def setup():
     job.arm_version = arminfo.arm_version
     arminfo.get_values()
 
-    # Config must exist before audio identification writes tracks (they read MINLENGTH).
+    # Config must exist before audio identification writes tracks (they read the job config).
     config = Config(cfg.arm_config, job_id=job.job_id)  # noqa: F811
     logging.debug(f"drive_mode: {drive.drive_mode}")
     job.manual_mode = drive.drive_mode == 'manual'

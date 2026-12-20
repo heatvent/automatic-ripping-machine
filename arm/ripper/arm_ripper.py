@@ -55,7 +55,11 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     # Keep only the wanted subtitles (MakeMKV keeps every one in the language)
     mkv_trim.trim_folder(rip_path, cfg.arm_config)
 
-    # Update final path if user has set a custom/manual title
+    # A title fixed in the UI while the disc was ripping applies now
+    try:
+        db.session.refresh(job)
+    except Exception as error:  # noqa: BLE001
+        logging.debug(f"Could not refresh the job before filing it: {error}")
     logging.debug(f"Job title status: [{job.title_manual}]")
     if job.title_manual:
         new_type_folder = utils.convert_job_type(job.video_type)
@@ -74,10 +78,6 @@ def rip_visual_media(have_dupes, job, logfile, protection):
 
     # Move to final folder
     move_files_post(rip_path, job)
-    # Scan Emby if arm.yaml requires it
-    utils.scan_emby()
-    # Set permissions if arm.yaml requires it
-    utils.set_permissions(final_directory)
     # Remove the rip folder (kept when any file could not be moved)
     utils.delete_raw_files([rip_path], job=job)
     # report errors if any

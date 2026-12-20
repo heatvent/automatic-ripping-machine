@@ -17,14 +17,11 @@
         <div class="row">
             <div class="col">
                 <div class="jumbotron rip-profile" style="padding-top: 1rem;">
-                    <div class="d-flex justify-content-between align-items-center flex-wrap">
-                        <h4 class="mb-2">Rip Profile</h4>
-                        <a class="btn btn-outline-secondary btn-sm mb-2"
-                           href="{{ url_for('route_settings.settings') }}#ripper">All Settings</a>
-                    </div>
+                    {% set settings_page = 'profile' %}
+                    {% include 'settings/switch.html' %}
                     <p class="settings-section-note">
-                        The everyday choices for movie and TV discs. ARM keeps the disc's original video as a
-                        lossless MKV file. Everything else is under All Settings.
+                        What ends up in each file. ARM keeps the disc's original video as a lossless MKV file;
+                        folders, drives and notifications are under System.
                     </p>
 
                     <div class="alert alert-info profile-summary" role="status">
@@ -118,6 +115,9 @@
                         <button type="submit" class="btn btn-primary settings-save">Save Rip Profile</button>
                         </fieldset>
                     </form>
+
+                    <hr class="my-4">
+                    {% include 'settings/abcde.html' %}
                 </div>
             </div>
         </div>
@@ -182,5 +182,34 @@
             form.addEventListener("change", update);
             update();
         }());
+
+        // Audio CD settings: saved on their own, like the other settings pages.
+        $(function () {
+            $(".popovers").popover({trigger: "hover", html: true});
+            const cdForm = $("#abcdeSettings");
+            cdForm.submit(function (e) {
+                e.preventDefault();
+                cdForm.find(".setting-error").attr("hidden", true).text("");
+                cdForm.find(".is-invalid").removeClass("is-invalid");
+                $.ajax({type: "POST", url: "/save_abcde_settings", data: cdForm.serialize()})
+                    .done(function (data) {
+                        if (data && data.success) {
+                            $("#cdSaveStatus").removeClass("d-none alert-danger").addClass("alert-success")
+                                .text("Audio CD Settings Saved");
+                            return;
+                        }
+                        $.each((data && data.errors) || {}, function (key, msg) {
+                            cdForm.find("[name='" + key + "']").addClass("is-invalid");
+                            cdForm.find(".setting-error[data-error-for='" + key + "']").text(msg).attr("hidden", false);
+                        });
+                        $("#cdSaveStatus").removeClass("d-none alert-success").addClass("alert-danger")
+                            .text("Couldn't Save the Audio CD Settings");
+                    })
+                    .fail(function () {
+                        $("#cdSaveStatus").removeClass("d-none alert-success").addClass("alert-danger")
+                            .text("Couldn't Save the Audio CD Settings");
+                    });
+            });
+        });
     </script>
 {% endblock %}

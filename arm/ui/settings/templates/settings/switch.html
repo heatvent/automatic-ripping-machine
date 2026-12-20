@@ -1,0 +1,7 @@
+{# Settings has two pages: Rip Profile (what ends up in the file) and System (set once). #}
+<div class="settings-switch btn-group mb-3" role="group" aria-label="Settings pages">
+    <a class="btn btn-sm {{ 'btn-primary' if settings_page == 'profile' else 'btn-outline-secondary' }}"
+       href="{{ url_for('route_settings.rip_profile') }}"{% if settings_page == 'profile' %} aria-current="page"{% endif %}>Rip Profile</a>
+    <a class="btn btn-sm {{ 'btn-primary' if settings_page == 'system' else 'btn-outline-secondary' }}"
+       href="{{ url_for('route_settings.settings') }}"{% if settings_page == 'system' %} aria-current="page"{% endif %}>System</a>
+</div>

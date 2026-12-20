@@ -23,9 +23,6 @@ _YEAR_RE = re.compile(r"^\d{4}$")
 _SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9._+/-]+$")
 _YAML_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
-# arm.yaml settings that name a script run by the ripper (empty = off).
-SCRIPT_SETTING_KEYS = frozenset({"BASH_SCRIPT"})
-
 DEFAULT_CONFIG_DIR = "/etc/arm/config"
 
 
@@ -80,16 +77,6 @@ def clean_poster_url(value):
 
 
 # ---------------------------------------------------------------- scripts
-def script_setting_error(value, check_exists=True):
-    """None if empty (off) or an existing script file with a plain path."""
-    text = "" if value is None else str(value).strip()
-    if not text:
-        return None
-    if not _SAFE_PATH_RE.match(text) or ".." in text.split("/"):
-        return "Use a full path without spaces or shell characters."
-    if check_exists and not os.path.isfile(text):
-        return "No file at that path."
-    return None
 
 
 def config_dirs(arm_config_path=None):

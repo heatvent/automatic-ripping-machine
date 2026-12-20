@@ -14,14 +14,11 @@ from pathlib import Path, PurePath
 from math import ceil
 
 import bcrypt
-import requests
-import apprise
 import psutil
 
 from netifaces import interfaces, ifaddresses, AF_INET
 
 import arm.config.config as cfg
-from arm.ripper.ProcessHandler import arm_subprocess
 from arm.ui import db  # needs to be imported before models
 from arm.models.job import Job, JobState, job_holds_drive
 from arm.models.track import Track
@@ -113,30 +110,8 @@ def format_job_errors(errors):
     return str(errors)
 
 
-def _manual_wait_seconds(job):
-    try:
-        return int(job.config.MANUAL_WAIT_TIME or 0)
-    except (TypeError, ValueError, AttributeError):
-        return 0
-
-
-def should_wait_for_manual(job):
-    """True when this job should pause for a UI title override.
-
-    MANUAL_WAIT applies to every disc (movies, series and music CDs), in auto
-    and manual drive mode alike. The only reason to skip it is that the user
-    already picked a title for this job.
-    """
-    config = getattr(job, "config", None)
-    if config is None or not getattr(config, "MANUAL_WAIT", False):
-        return False
-    if getattr(job, "title_manual", None):
-        return False
-    return _manual_wait_seconds(job) > 0
-
-
 def notify(job, title: str, body: str):
-    """Send outbound alerts (Apprise, IFTTT, Pushover, Pushbullet, bash, JSON).
+    """Send outbound alerts through Apprise (Settings → Notifications).
 
     This does not write an in-app inbox. Home and History are the on-machine
     view of jobs; Settings → Notifications only configures these remote sends.
@@ -153,37 +128,13 @@ def notify(job, title: str, body: str):
 
     logging.debug(f"apprise message, title: {title} body: {body}")
 
-    bash_notify(cfg.arm_config, title, body)
-
-    # Sent to remote sites
-    # Create an Apprise instance
-    apobj = apprise.Apprise()
-    if cfg.arm_config["PB_KEY"] != "":
-        apobj.add('pbul://' + str(cfg.arm_config["PB_KEY"]))
-    if cfg.arm_config["IFTTT_KEY"] != "":
-        apobj.add('ifttt://' + str(cfg.arm_config["IFTTT_KEY"]) + "@" + str(cfg.arm_config["IFTTT_EVENT"]))
-    if cfg.arm_config["PO_USER_KEY"] != "":
-        apobj.add('pover://' + str(cfg.arm_config["PO_USER_KEY"]) + "@" + str(cfg.arm_config["PO_APP_KEY"]))
-    if cfg.arm_config["JSON_URL"] != "":
-        apobj.add(str(cfg.arm_config["JSON_URL"]).replace("http://", "json://").replace("https://", "jsons://"))
-    try:
-        apobj.notify(body, title=title)
-    except Exception as error:  # noqa: E722
-        logging.error(f"Failed sending notifications. error:{error}. Continuing processing...")
-
-    # Bulk send notifications, using the config set on the ripper config page
+    # Apprise URLs from the config set on the Notifications page
     if cfg.arm_config["APPRISE"] != "":
         try:
             apprise_bulk.apprise_notify(cfg.arm_config["APPRISE"], title, body)
             logging.debug(f"apprise-config: {cfg.arm_config['APPRISE']}")
         except Exception as error:  # noqa: E722
             logging.error(f"Failed sending apprise notifications. {error}")
-
-
-def bash_notify(cfg, title, body):
-    """Optional local script from Settings → Notifications (BASH_SCRIPT)."""
-    if cfg['BASH_SCRIPT'] != "":
-        arm_subprocess(["/usr/bin/env", "bash", cfg['BASH_SCRIPT'], title, body])
 
 
 def notify_entry(job):
@@ -322,13 +273,11 @@ def completed_dir(config, video_type):
 def direct_raw_base(job):
     """Where MakeMKV should write a lossless movie rip, or None for RAW_PATH.
 
-    A movie (MKV rip method) is ripped straight onto the
+    A movie is ripped straight onto the
     movie share into a hidden ``.arm-incoming`` folder; moving it into the
     library afterwards is then a rename on the same share, not a copy.
     """
     if job.video_type != "movie":
-        return None
-    if str(job.config.RIPMETHOD).lower() != "mkv":
         return None
     base = movies_path()
     if not base:
@@ -604,23 +553,6 @@ def move_files_main(old_file, new_file, base_path):
         logging.error(f"Unable to move '{actual_old_file}' to '{base_path}' - Error: {error}")
         return False
     return True
-
-
-def scan_emby():
-    """Trigger a media scan on Emby"""
-
-    if cfg.arm_config["EMBY_REFRESH"]:
-        logging.info("Sending Emby library scan request")
-        url = f"http://{cfg.arm_config['EMBY_SERVER']}:{cfg.arm_config['EMBY_PORT']}/Library/Refresh?api_key={cfg.arm_config['EMBY_API_KEY']}"  # noqa: E501
-        try:
-            req = requests.post(url)
-            if req.status_code > 299:
-                req.raise_for_status()
-            logging.info("Emby Library Scan request successful")
-        except requests.exceptions.HTTPError:
-            logging.error(f"Emby Library Scan request failed with status code: {req.status_code}")
-    else:
-        logging.info("EMBY_REFRESH config parameter is false.  Skipping emby scan.")
 
 
 def delete_raw_files(dir_list, job=None):
@@ -1218,34 +1150,6 @@ def rip_music(job, logfile):
     return False
 
 
-def set_permissions(directory_to_traverse):
-    """
-
-    :param directory_to_traverse: directory to fix permissions
-    :return: False if fails
-    """
-    if not cfg.arm_config['SET_MEDIA_PERMISSIONS']:
-        return False
-    try:
-        corrected_chmod_value = int(str(cfg.arm_config["CHMOD_VALUE"]), 8)
-        logging.info(f"Setting permissions to: {cfg.arm_config['CHMOD_VALUE']} on: {directory_to_traverse}")
-        os.chmod(directory_to_traverse, corrected_chmod_value)
-
-        for dirpath, l_directories, l_files in os.walk(directory_to_traverse):
-            for cur_dir in l_directories:
-                logging.debug(f"Setting path: {cur_dir} to permissions value: {cfg.arm_config['CHMOD_VALUE']}")
-                os.chmod(os.path.join(dirpath, cur_dir), corrected_chmod_value)
-
-            for cur_file in l_files:
-                logging.debug(f"Setting file: {cur_file} to permissions value: {cfg.arm_config['CHMOD_VALUE']}")
-                os.chmod(os.path.join(dirpath, cur_file), corrected_chmod_value)
-
-        logging.info("Permissions set successfully: True")
-    except Exception as error:
-        logging.error(f"Permissions setting failed as: {error}")
-    return True
-
-
 def try_add_default_user():
     """
     Added to fix missmatch from the armui and armripper\n
@@ -1314,19 +1218,8 @@ def track_meets_minlength(job, seconds, source=""):
     """True if this track is long enough to keep, or is a music-CD track."""
     if str(source).upper() == "ABCDE":
         return True
-    raw = None
-    try:
-        if getattr(job, "config", None) is not None:
-            raw = job.config.MINLENGTH
-    except AttributeError:
-        raw = None
-    if raw is None:
-        raw = cfg.arm_config.get("MINLENGTH", 0)
-    try:
-        minlength = int(raw)
-    except (TypeError, ValueError):
-        minlength = 0
-    return seconds > minlength
+    from arm.config.makemkv_select import min_title_seconds
+    return seconds > min_title_seconds(job)
 
 
 def arm_setup(arm_log: Logger) -> None:
@@ -1779,41 +1672,6 @@ def job_dupe_check(job):
         return False
 
 
-def check_for_wait(job):
-    """
-    Wait for a manual title pick before anything is ripped.\n\n
-    With MANUAL_WAIT on, every job (video and music) pauses here for
-    MANUAL_WAIT_TIME seconds unless a title was already picked. Nothing
-    creates output folders or starts MakeMKV/abcde before this
-    returns.
-    :param job: Current Job
-    :return: None
-    """
-    if not should_wait_for_manual(job):
-        if getattr(job.config, "MANUAL_WAIT", False) and getattr(job, "title_manual", None):
-            logging.info("Title was already picked manually; skipping manual wait.")
-        return
-    wait_time = _manual_wait_seconds(job)
-    logging.info(f"Waiting {wait_time} seconds for manual override.")
-    database_updater({"status": JobState.MANUAL_WAIT_STARTED.value}, job)
-    sleep_time = 0
-    while sleep_time < wait_time:
-        time.sleep(5)
-        sleep_time += 5
-        try:
-            db.session.refresh(job)
-        except Exception as error:  # noqa: BLE001
-            logging.debug(f"Could not refresh job during manual wait: {error}")
-            continue
-        if job.title_manual:
-            logging.info("Manual override found.  Overriding auto identification values.")
-            job.updated = True
-            job.hasnicetitle = True
-            database_updater({"hasnicetitle": True, "updated": True}, job)
-            break
-    database_updater({"status": JobState.IDLE.value}, job)
-
-
 def get_drive_mode(devpath: str) -> str:
     """
     Retrieve the drive mode for a specified device path.
@@ -1835,3 +1693,34 @@ def get_drive_mode(devpath: str) -> str:
     else:
         mode = 'auto'
     return mode
+
+
+ALBUM_PICK_SECONDS = 60
+
+
+def wait_for_album_pick(job):
+    """Give the user a minute to pick the album for a CD MusicBrainz couldn't name.
+
+    Only unidentified audio CDs wait; movies and identified CDs start at once
+    (a title fixed in the UI while a movie rips is applied when it is filed).
+    """
+    if job.disctype != "music" or getattr(job, "hasnicetitle", False) or getattr(job, "title_manual", None):
+        return
+    logging.info(f"Album not identified; waiting {ALBUM_PICK_SECONDS} seconds for a pick.")
+    database_updater({"status": JobState.MANUAL_WAIT_STARTED.value}, job)
+    waited = 0
+    while waited < ALBUM_PICK_SECONDS:
+        time.sleep(5)
+        waited += 5
+        try:
+            db.session.refresh(job)
+        except Exception as error:  # noqa: BLE001
+            logging.debug(f"Could not refresh job during the album pick: {error}")
+            continue
+        if job.title_manual:
+            logging.info("Album picked in the UI.")
+            job.updated = True
+            job.hasnicetitle = True
+            database_updater({"hasnicetitle": True, "updated": True}, job)
+            break
+    database_updater({"status": JobState.IDLE.value}, job)

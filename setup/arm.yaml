@@ -8,11 +8,6 @@
 # Used in notification titles.
 ARM_NAME: ""
 
-# ARM_CHILDREN
-# Comma delimited list of child ARM servers to display on the Home Page
-# Should be full protocol, path, and port: http://192.168.0.100:8080
-ARM_CHILDREN: ""
-
 # Workaround for Track 99
 # A DRM scheme used on some DVDs which creates fake titles.
 # When set to "false" affected DVDs will be passed to MakeMKV for ripping, but this can crash or hang
@@ -22,18 +17,9 @@ PREVENT_99: true
 # Distinguish UDF video discs from UDF data discs.  Requires mounting disc so adds a few seconds to the identify script.
 ARM_CHECK_UDF: true
 
-# Umask for created files (in RAW_PATH and COMPLETED_PATH).
-# Setting this to 0o002 (octal) makes these files group writable.
-# For general information about umask, see for example https://en.wikipedia.org/wiki/Umask
-UMASK: 0o002
-
 # When enabled if the disc is a DVD use dvdid to calculate a crc64 and query Windows Media Meta Services for the Movie Title.
 # For BluRays attempts to extract the title from an XML file on the disc
 GET_VIDEO_TITLE: true
-
-# ARM dvd crc64 api key
-# This is only needed if you would like to send movies to the database
-ARM_API_KEY: ""
 
 # Do you want to be forced to login to view/edit jobs
 # True will leave all of the pages open to be editable/viewable by anyone
@@ -41,25 +27,11 @@ ARM_API_KEY: ""
 # ARMui will need to be restared for this to update
 DISABLE_LOGIN: false
 
-
 # Video type identification.  Options are "auto", "series", "movie".
 # If "auto" then ARM will get the video type when querying the movie webservice.  This is default.
 # If the disc is not clearly a movie or series, or if ARM is having difficulty getting the right video type
 # you can override the automatic identification with "series" or "movie"
 VIDEOTYPE: "auto"
-
-# Minimum length of track for ARM rip (in seconds)
-MINLENGTH: "600"
-
-# Maximum length of track for ARM rip (in seconds)
-# Use "99999" to indicate no maximum length
-MAXLENGTH: "99999"
-
-# Wait for manual identification
-MANUAL_WAIT: true
-
-# Wait time for manual identification (in seconds)
-MANUAL_WAIT_TIME: 60
 
 # Allows you to format the date/time to your own liking
 # This will be used throughout ARM and ARMui
@@ -73,14 +45,11 @@ CLOCK_FORMAT: "12h"
 ## recommended to set to true for series
 ALLOW_DUPLICATES: false
 
-
 # Number of concurrent makemkv info calls. For some drives makemkv info may
-# crash makemkv backup|mkv. Setting this to 1 waits for free makemkv slots and
-# uses the time set in MANUAL_WAIT_TIME after each call to makemkv info to
-# allow pending info processes to pick up a free slot.
+# crash a running rip. Setting this to 1 waits for a free makemkv slot and
+# pauses a minute after each makemkv info call.
 # Set to 0 to disable
 MAX_CONCURRENT_MAKEMKVINFO: 0
-
 
 # This selects the metadata provider, Each provider has their own ups and downs
 # But a general rule would be
@@ -94,12 +63,10 @@ METADATA_PROVIDER: "omdb"
 # if "none" is used no label is identified
 GET_AUDIO_TITLE: "musicbrainz"
 
-
 # Auto-ejects disks
 # Auto-ejects disks when complete etc
 # Set to false to disable auto-ejection
 AUTO_EJECT: true
-
 
 #####################
 ## Directory setup ##
@@ -113,7 +80,6 @@ ABCDE_CONFIG_FILE: "/etc/arm/config/abcde.conf"
 # Working folder for MakeMKV rips that are not ripped straight into the library
 RAW_PATH: "/home/arm/media/raw/"
 
-
 # Final directory of ripped files
 # Ripped files end up here
 COMPLETED_PATH: "/home/arm/media/completed/"
@@ -126,7 +92,6 @@ MOVIES_PATH: ""
 
 # Movie subdirectory name for "extras"
 # Valid names are dependent on your media server
-# For Emby see https://github.com/MediaBrowser/Wiki/wiki/Movie%20naming#user-content-movie-extras
 # For Plex see https://support.plex.tv/hc/en-us/articles/200220677
 EXTRAS_SUB: "extras"
 
@@ -149,7 +114,6 @@ LOGLIFE: 1
 # Path to ARM database file
 DBFILE: "/home/arm/db/arm.db"
 
-
 ##################
 ##  Web Server  ##
 ##################
@@ -166,36 +130,11 @@ WEBSERVER_PORT: 8080
 UI_BASE_URL: ""
 
 ########################
-##  File Permissions  ##
-########################
-
-# Enabling this setting will allow you to adjust the default file permissions of the outputted files
-# The default value is set to 777 for read/write/execute for all users, but can be changed below using the "CHMOD_VALUE" setting
-# This setting is helpful when storing the data locally on the system
-SET_MEDIA_PERMISSIONS: false
-CHMOD_VALUE: 777
-
-SET_MEDIA_OWNER: false
-CHOWN_USER:
-CHOWN_GROUP:
-
-
-########################
 ## MakeMKV Parameters ##
 ########################
 
 # Storage for a purchased key the user may have paid for. Populating will prevent the beta key updater from running.
 MAKEMKV_PERMA_KEY: ""
-
-# Method of MakeMKV to use for Blu-ray discs
-# Options are "mkv", "backup", or "backup_dvd".
-# backup decrypts the dvd and then copies it to the hard drive.
-# This method seems to offer success on Blu-ray discs that fail in "mkv" mode.
-# *** NOTE: MakeMKV only supports the backup or backup_dvd method on BluRay discs.
-# Use "mkv": ARM keeps the lossless MKV as the final file.
-RIPMETHOD: "mkv"
-RIPMETHOD_DVD: "PLACEHOLDER"
-RIPMETHOD_BR: "PLACEHOLDER"
 
 # MakeMKV Arguments
 # MakeMKV Profile used for controlling Audio Track Selection.
@@ -208,48 +147,10 @@ MKV_ARGS: ""
 # Remove the job's rip folder after its files are moved to the library
 DELRAWFILES: true
 
-
 # Rip only the main movie (picked by runtime) instead of every title.
 MAINFEATURE: false
 MAIN_TITLE_PICK: "runtime"
 MAIN_TITLE_ASK_SECONDS: 600
-
-
-#####################
-## Emby Parameters ##
-#####################
-
-# Parameters to enable automatic library scan in Emby.  This will trigger only if MainFeature is true above.
-# Scan emby library after successful placement of mainfeature (see above)
-EMBY_REFRESH: false
-
-# Server parameters
-# Server can be ip address or domain name
-EMBY_SERVER: ""
-EMBY_PORT: "8096"
-
-# Emby authentication fluff parameters.  These can be anything.
-EMBY_CLIENT: "ARM"
-EMBY_DEVICE: "ARM"
-EMBY_DEVICEID: "ARM"
-
-# Emby authentication parameters.  These are parameters that must be set to a current user in Emby.
-EMBY_USERNAME: ""
-
-# EMBY_USERID is the user ID associated with the username above.  You can find this by going to the following address on your emby server
-# <server>:<port>/Users/Public and getting the ID value for the username above.
-EMBY_USERID: ""
-
-# This is the SHA1 encrypted password for the username above.  You can generate the SHA1 hash of your password by executing the following at
-# the command line:
-# echo -n your-password | sha1sum | awk '{print $1}'
-# or using an online generator like the one located at https://www.sha1-online.com/
-EMBY_PASSWORD: ""
-
-# Emby API key.  This can be found (generated) by going to Advanced/Security in the
-# Emby dashboard
-EMBY_API_KEY: ""
-
 
 #############################
 ## Notification Parameters ##
@@ -264,29 +165,7 @@ NOTIFY_TRANSCODE: true
 # Add Job ID to Notification Title
 NOTIFY_JOBID: false
 
-# Pushbullet API Key
-# Leave empty to disable Pushbullet notifications
-PB_KEY: ""
-
-# IFTTT API KEY
-# Leave empty to disable IFTTT notifications
-IFTTT_KEY: ""
-
-# IFTTT Event Name
-IFTTT_EVENT: "arm_event"
-
-# Pushover API User and Application Key
-# Leave User key empty to disable Pushover notifications
-PO_USER_KEY: ""
-PO_APP_KEY: ""
-
-
 ## Specify a script to be called.
-# We will call the script with two arguments:
-# First Argument: Title
-# Second Argument: Body
-BASH_SCRIPT: ""
-
 
 # OMDB_API_KEY
 # omdbapi.com API Key
@@ -301,11 +180,6 @@ OMDB_API_KEY: ""
 # This is the API key for https://www.themoviedb.org/ queries.
 # More info at https://www.themoviedb.org/documentation/api
 TMDB_API_KEY: ""
-
-# JSON_URL
-# Url to send Notifications to in JSON format
-JSON_URL: ""
-
 
 #################################################
 ##            APPRISE NOTIFICATIONS            ##

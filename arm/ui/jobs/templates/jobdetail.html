@@ -91,9 +91,6 @@
                             </dl>
                             <p class="mb-3">
                                 <a href="changeparams?config_id={{ jobs.job_id }}" class="btn btn-sm btn-primary">Edit Rip Settings</a>
-                                <button type="button" class="btn btn-sm btn-primary" id="fixPermsBtn"
-                                        data-href="json?mode=fixperms&job={{ jobs.job_id }}">Fix Permissions</button>
-                                <span id="fixPermsMsg" class="small ml-2" hidden></span>
                             </p>
                             <form method="POST" action="/jobdetailload?job_id={{ jobs.job_id }}">
                                 <table id="tracktable" class="table table-striped" aria-label="{{ 'Tracks' if is_music else 'Titles' }}">

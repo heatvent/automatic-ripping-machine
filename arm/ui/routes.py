@@ -7,7 +7,7 @@ Covers
 - errorhandler [GET]
 - setup [GET] -- penned for removal
 Other routes handled in flask blueprints
-- auth, database, history, jobs, logs, sendmovies, settings
+- auth, database, history, jobs, logs, settings
 """
 import os
 import json
@@ -82,8 +82,7 @@ def home():
 
     return render_template("index.html",
                            authenticated=authenticated,
-                           jobs=jobs,
-                           children=cfg.arm_config['ARM_CHILDREN'])
+                           jobs=jobs)
 
 
 @app.route('/help')

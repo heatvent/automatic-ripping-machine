@@ -51,11 +51,11 @@ class TestSettingMeta(unittest.TestCase):
 
     def test_format_setting_help_strips_hashes_and_adds_key(self):
         help_text = format_setting_help(
-            "MINLENGTH",
+            "MAIN_TITLE_ASK_SECONDS",
             "# Ignore titles shorter than this length.\n# Unit: seconds. Default: 600.",
         )
         self.assertTrue(help_text.startswith("Ignore titles shorter"))
-        self.assertTrue(help_text.endswith('<small class="text-muted">Config Key: MINLENGTH</small>'))
+        self.assertTrue(help_text.endswith('<small class="text-muted">Config Key: MAIN_TITLE_ASK_SECONDS</small>'))
         self.assertIn("Unit: seconds", help_text)
         self.assertNotIn("# Ignore", help_text)
         self.assertNotIn("# Unit", help_text)
@@ -87,15 +87,14 @@ class TestSettingMeta(unittest.TestCase):
     def test_groups_cover_known_keys_and_leftovers(self):
         settings = {
             "ARM_NAME": "lab",
-            "RIPMETHOD": "mkv",
-            "MKV_LANG": "eng",
+            "MKV_ARGS": "",
             "UNIDENTIFIED_EJECT": "true",
             "CUSTOM_EXTRA": "1",
         }
         groups = grouped_setting_keys(settings)
         titles = [title for _, title, _ in groups]
         self.assertIn("Identity", titles)
-        self.assertIn("Ripping", titles)
+        self.assertIn("MakeMKV", titles)
         self.assertNotIn("HandBrake", titles)
         other = [keys for group_id, _, keys in groups if group_id == "other"]
         self.assertEqual(other, [["CUSTOM_EXTRA"]])
@@ -106,9 +105,9 @@ class TestSettingMeta(unittest.TestCase):
         settings = {
             "ARM_NAME": "lab",
             "DISABLE_LOGIN": "false",
-            "RIPMETHOD": "mkv",
-            "EMBY_SERVER": "emby",
+            "MKV_ARGS": "",
             "NOTIFY_RIP": "true",
+            "APPRISE": "/etc/arm/config/apprise.yaml",
             "CUSTOM_EXTRA": "1",
             "UNIDENTIFIED_EJECT": "true",
         }
@@ -119,9 +118,9 @@ class TestSettingMeta(unittest.TestCase):
         self.assertIn("ARM_NAME", general_keys)
         self.assertIn("DISABLE_LOGIN", general_keys)
         self.assertNotIn("ARM_NAME", ripper_keys)
-        self.assertIn("RIPMETHOD", ripper_keys)
+        self.assertIn("MKV_ARGS", ripper_keys)
         self.assertIn("CUSTOM_EXTRA", ripper_keys)
-        self.assertIn("EMBY_SERVER", notify_keys)
+        self.assertIn("APPRISE", notify_keys)
         self.assertIn("NOTIFY_RIP", notify_keys)
         self.assertNotIn("UNIDENTIFIED_EJECT", general_keys + ripper_keys + notify_keys)
 
@@ -130,7 +129,6 @@ class TestSettingMeta(unittest.TestCase):
             "ARM_NAME": "lab",
             "DISABLE_LOGIN": "false",
             "DATE_FORMAT": "%Y",
-            "ARM_CHILDREN": "",
             "LOGLEVEL": "INFO",
             "LOGLIFE": "1",
             "WEBSERVER_PORT": "8080",
@@ -140,60 +138,37 @@ class TestSettingMeta(unittest.TestCase):
         self.assertEqual(titles[:3], ["Identity", "Logging", "Web Server"])
         by_id = {group_id: keys for group_id, _, keys in pages["general"]}
         self.assertEqual(by_id["identity"], [
-            "ARM_NAME", "DISABLE_LOGIN", "DATE_FORMAT", "ARM_CHILDREN",
+            "ARM_NAME", "DISABLE_LOGIN", "DATE_FORMAT",
         ])
         self.assertEqual(by_id["logging"], ["LOGLEVEL", "LOGLIFE"])
 
-    def test_notify_groups_split_services(self):
+    def test_notify_page_is_apprise_only(self):
         settings = {
             "NOTIFY_RIP": "true",
             "NOTIFY_TRANSCODE": "true",
             "NOTIFY_JOBID": "false",
-            "IFTTT_KEY": "x",
-            "IFTTT_EVENT": "arm_event",
-            "PO_USER_KEY": "u",
-            "PO_APP_KEY": "a",
-            "PB_KEY": "p",
-            "BASH_SCRIPT": "",
-            "JSON_URL": "",
             "APPRISE": "/etc/arm/config/apprise.yaml",
-            "EMBY_SERVER": "emby",
         }
         pages = page_setting_groups(settings)
         titles = [title for _, title, _ in pages["notify"]]
-        self.assertEqual(
-            titles,
-            [
-                "When to Notify",
-                "IFTTT",
-                "Pushover",
-                "Pushbullet",
-                "Script and Webhook",
-                "Emby",
-                "Apprise File",
-            ],
-        )
+        self.assertEqual(titles, ["When to Notify", "Apprise File"])
         by_id = {group_id: keys for group_id, _, keys in pages["notify"]}
-        self.assertEqual(by_id["ifttt"], ["IFTTT_KEY", "IFTTT_EVENT"])
-        self.assertEqual(by_id["pushover"], ["PO_USER_KEY", "PO_APP_KEY"])
         self.assertEqual(by_id["apprise"], ["APPRISE"])
         self.assertNotIn("APPRISE", by_id["when"])
 
     def test_ripper_groups_and_cd_title_source(self):
         settings = {
             "GET_VIDEO_TITLE": "true",
-            "MINLENGTH": "600",
-            "MANUAL_WAIT": "true",
-            "RIPMETHOD": "mkv",
+            "MAIN_TITLE_PICK": "runtime",
+            "MOVIES_PATH": "",
+            "MKV_ARGS": "",
             "GET_AUDIO_TITLE": "musicbrainz",
             "CUSTOM_EXTRA": "1",
         }
         pages = page_setting_groups(settings)
         titles = [title for _, title, _ in pages["ripper"]]
-        self.assertIn("Identify", titles)
-        self.assertIn("Titles to Rip", titles)
-        self.assertIn("Job Flow", titles)
-        for gone in ("Transcode", "HandBrake", "FFmpeg"):
+        self.assertEqual(titles[:4], ["Identify", "Library Folders", "Picking Titles", "MakeMKV"])
+        for gone in ("Transcode", "HandBrake", "FFmpeg", "Job Flow"):
             self.assertNotIn(gone, titles)
         ripper_keys = [key for _, _, keys in pages["ripper"] for key in keys]
         self.assertNotIn("GET_AUDIO_TITLE", ripper_keys)
@@ -206,7 +181,7 @@ class TestSettingMeta(unittest.TestCase):
             "DBFILE": "/db",
             "INSTALLPATH": "/opt/arm",
             "ABCDE_CONFIG_FILE": "/etc/arm/config/abcde.conf",
-            "RIPMETHOD": "mkv",
+            "MKV_ARGS": "",
         }
         pages = page_setting_groups(settings)
         general_keys = [key for _, _, keys in pages["general"] for key in keys]
@@ -215,54 +190,46 @@ class TestSettingMeta(unittest.TestCase):
         self.assertNotIn("ABCDE_CONFIG_FILE", ripper_keys)
         self.assertIn("INSTALLPATH", general_keys)
 
-    def test_makemkv_selection_keys_group_and_validate(self):
-        settings = {
-            "RIPMETHOD": "mkv",
+    def test_rip_profile_keys_only_on_rip_profile(self):
+        profile = {
+            "MAINFEATURE": "true",
             "MKV_LANG": "eng",
-            "MKV_VIDEO": "all",
             "MKV_AUDIO": "best",
-            "MKV_INCLUDE_CORE": "false",
             "MKV_EXCLUDE_COMMENTARY": "true",
             "MKV_SUBTITLES": "one_plus_forced",
-            "MKV_ARGS": "",
         }
-        pages = page_setting_groups(settings)
-        ripper_keys = [key for _, _, keys in pages["ripper"] for key in keys]
-        for key in settings:
-            self.assertIn(key, ripper_keys)
+        system = {"MKV_VIDEO": "all", "MKV_INCLUDE_CORE": "false", "MKV_ARGS": ""}
+        pages = page_setting_groups({**profile, **system})
+        shown = [key for page in pages.values() for _, _, keys in page for key in keys]
+        for key in profile:
+            self.assertNotIn(key, shown)
+        for key in system:
+            self.assertIn(key, shown)
         self.assertEqual(setting_label("MKV_LANG"), "Language")
         self.assertEqual(setting_label("MKV_INCLUDE_CORE"), "Include HD Core")
         self.assertEqual(setting_label("MAINFEATURE"), "Main Movie Only")
-        pages_main = page_setting_groups({"MAINFEATURE": "true"})
-        ripper_keys_main = [key for _, _, keys in pages_main["ripper"] for key in keys]
-        self.assertIn("MAINFEATURE", ripper_keys_main)
         errors = validate_ripper_form({"MKV_LANG": "xx", "MKV_AUDIO": "best"})
         self.assertIn("MKV_LANG", errors)
 
     def test_ripper_validation(self):
         errors = validate_ripper_form({
             "WEBSERVER_PORT": "99999",
-            "CHMOD_VALUE": "99",
-            "MINLENGTH": "800",
-            "MAXLENGTH": "100",
-            "RIPMETHOD": "nope",
+            "MAIN_TITLE_ASK_SECONDS": "-5",
+            "METADATA_PROVIDER": "nope",
             "AUTO_EJECT": "maybe",
             "LOGLIFE": "3",
         })
         self.assertIn("WEBSERVER_PORT", errors)
-        self.assertIn("CHMOD_VALUE", errors)
-        self.assertIn("MAXLENGTH", errors)
-        self.assertIn("RIPMETHOD", errors)
+        self.assertIn("MAIN_TITLE_ASK_SECONDS", errors)
+        self.assertIn("METADATA_PROVIDER", errors)
         self.assertIn("AUTO_EJECT", errors)
         self.assertNotIn("LOGLIFE", errors)
 
     def test_ripper_validation_accepts_good_values(self):
         errors = validate_ripper_form({
             "WEBSERVER_PORT": "8080",
-            "CHMOD_VALUE": "775",
-            "MINLENGTH": "600",
-            "MAXLENGTH": "99999",
-            "RIPMETHOD": "mkv",
+            "MAIN_TITLE_ASK_SECONDS": "600",
+            "METADATA_PROVIDER": "omdb",
             "AUTO_EJECT": "true",
             "MKV_LANG": "eng",
             "MKV_VIDEO": "all",

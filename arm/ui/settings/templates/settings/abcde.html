@@ -1,12 +1,14 @@
 {% block abcde %}
     {% from 'macros/settings.html' import setting_caption, setting_info %}
-    <div class="tab-pane pt-5" id="abcde" role="tabpanel" aria-labelledby="abcde-tab">
+    <section class="pt-3" id="audio-cds">
+        <h5 class="mb-2">Audio CDs</h5>
         <nav class="settings-toc" aria-label="CD ripper sections">
             {% for group in abcde_groups %}
             <a href="#abcde-{{ group.id }}">{{ group.title }}</a>
             {% endfor %}
         </nav>
-        <p class="text-muted">ARM names the album from MusicBrainz and uses that artist and album for the file names. Album Lookup is only used if that fails. CD Ripper Config File is saved with the other ARM settings; everything else here is saved in the CD ripper's own config file.</p>
+        <p class="settings-section-note">ARM names the album from MusicBrainz and uses that artist and album for the file names. Album Lookup is only used if that fails. CD Ripper Config File is saved with the other ARM settings; everything else here is saved in the CD ripper's own config file.</p>
+        <div class="alert d-none" role="status" id="cdSaveStatus"></div>
         <form id="abcdeSettings" name="abcdeSettings" method="post" action="" novalidate>
             {{ form.hidden_tag() }}
             {% for group in abcde_groups %}
@@ -62,8 +64,8 @@
             {% endfor %}
             <button id="cdRipperSubmit" class="btn btn-secondary btn-lg btn-block settings-save"
                     form="abcdeSettings" type="submit"{% if abcde_read_only and ripper_read_only %} disabled{% endif %}>
-                Save CD Ripper Settings
+                Save Audio CD Settings
             </button>
         </form>
-    </div>
+    </section>
 {% endblock %}

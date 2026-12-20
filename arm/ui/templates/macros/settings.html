@@ -58,10 +58,6 @@
                            value="{{ v }}" inputmode="numeric"
                            {% if k in port_setting_keys %}min="1" max="65535"{% else %}min="0"{% endif %}
                            {% if read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
-                {% elif k == 'CHMOD_VALUE' %}
-                    <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}"
-                           value="{{ v }}" pattern="[0-7]{3,4}" maxlength="4"
-                           {% if read_only %}disabled="" title="Settings File Is Read-Only"{% endif %}>
                 {% else %}
                     <input type="{% if k in secret_setting_keys %}password{% else %}text{% endif %}"
                            class="form-control" aria-label="{{ k }}" name="{{ k }}"

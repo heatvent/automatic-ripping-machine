@@ -33,17 +33,14 @@ def _music_job(**kwargs):
     return SimpleNamespace(**base)
 
 
-class TestCheckForWait(unittest.TestCase):
+class TestAlbumPick(unittest.TestCase):
     @patch("arm.ripper.utils.database_updater")
     @patch("arm.ripper.utils.db")
     @patch("arm.ripper.utils.time.sleep")
-    def test_waits_in_auto_mode_until_timeout(self, mock_sleep, mock_db, mock_updater):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=15),
-            manual_mode=False, title_manual=None, disctype="music",
-        )
-        utils.check_for_wait(job)
-        self.assertEqual(mock_sleep.call_count, 3)
+    def test_waits_a_minute_until_timeout(self, mock_sleep, mock_db, mock_updater):
+        job = SimpleNamespace(title_manual=None, hasnicetitle=False, disctype="music")
+        utils.wait_for_album_pick(job)
+        self.assertEqual(mock_sleep.call_count, utils.ALBUM_PICK_SECONDS // 5)
         statuses = [c.args[0].get("status") for c in mock_updater.call_args_list]
         self.assertEqual(statuses[0], JobState.MANUAL_WAIT_STARTED.value)
         self.assertEqual(statuses[-1], JobState.IDLE.value)
@@ -52,15 +49,12 @@ class TestCheckForWait(unittest.TestCase):
     @patch("arm.ripper.utils.db")
     @patch("arm.ripper.utils.time.sleep")
     def test_stops_when_title_picked(self, mock_sleep, mock_db, mock_updater):
-        job = SimpleNamespace(
-            config=SimpleNamespace(MANUAL_WAIT=True, MANUAL_WAIT_TIME=60),
-            title_manual=None, hasnicetitle=False, updated=False,
-        )
+        job = SimpleNamespace(title_manual=None, hasnicetitle=False, updated=False, disctype="music")
 
         def _refresh(obj):
             obj.title_manual = "Picked"
         mock_db.session.refresh.side_effect = _refresh
-        utils.check_for_wait(job)
+        utils.wait_for_album_pick(job)
         self.assertEqual(mock_sleep.call_count, 1)
         self.assertTrue(job.hasnicetitle)
 

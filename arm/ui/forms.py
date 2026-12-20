@@ -5,7 +5,6 @@ from wtforms import StringField, SubmitField, SelectField, \
     HiddenField, FileField
 from wtforms.validators import DataRequired, Optional
 
-from arm.config.config_utils import ENUM_SETTING_CHOICES
 
 
 class TitleSearchForm(FlaskForm):
@@ -21,21 +20,16 @@ class TitleSearchForm(FlaskForm):
 class ChangeParamsForm(FlaskForm):
     """Change config parameters form, used on pages\n
           - /changeparams"""
-    # Same names as Settings → Rip Method.
-    RIPMETHOD = SelectField('Rip Method', choices=list(ENUM_SETTING_CHOICES["RIPMETHOD"]))
     DISCTYPE = SelectField('Disc Type', choices=[('dvd', 'DVD'), ('bluray', 'Blu-ray'),
                                                  ('music', 'Audio CD'), ('data', 'Data Disc')])
     # "music", "dvd", "bluray" and "data"
     MAINFEATURE = BooleanField('Main Movie Only')
-    MINLENGTH = IntegerField('Minimum Length (Seconds)')
-    MAXLENGTH = IntegerField('Maximum Length (Seconds)')
     submit = SubmitField('Save')
 
 
 class SettingsForm(FlaskForm):
     """settings form used on pages\n
               - /settings"""
-    MANUAL_WAIT = StringField('MANUAL_WAIT', validators=[Optional()])
     DATE_FORMAT = StringField('DATE_FORMAT', validators=[Optional()])
     DBFILE = StringField('DBFILE', validators=[Optional()])
     LOGPATH = StringField('LOGPATH', validators=[Optional()])

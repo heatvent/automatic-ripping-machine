@@ -28,6 +28,11 @@ SELECTION_LINE_RE = re.compile(
 )
 LANG_RE = re.compile(r"^[a-z]{3}$")
 PLAYLIST_MIN_MATCHES = 3
+# Shortest title ARM keeps. Main Movie Only skips anything under 20 minutes
+# (menus, trailers, featurettes); Whole Disc and TV keep down to 2 minutes so
+# extras and short episodes survive, but menu loops and logos do not.
+MAIN_MOVIE_MIN_SECONDS = 1200
+OTHER_MIN_SECONDS = 120
 PLAYLIST_SIMILAR_RATIO = 0.02
 PLAYLIST_SIMILAR_FLOOR = 90
 
@@ -392,7 +397,7 @@ def _length_window(minlength, maxlength):
 
 
 def main_title_candidates(tracks, minlength=0, maxlength=None):
-    """Titles inside the MINLENGTH..MAXLENGTH window."""
+    """Titles inside the minimum..maximum length window."""
     low, high = _length_window(minlength, maxlength)
     out = []
     for track in tracks or []:
@@ -554,3 +559,12 @@ def format_version_choice(candidates, suggested=None, runtime_minutes=None,
     if job_url:
         lines.append(job_url)
     return "\n".join(lines)
+
+
+def min_title_seconds(job):
+    """Shortest title (seconds) ARM keeps for ``job``."""
+    config = getattr(job, "config", None)
+    main_only = yaml_is_true(getattr(config, "MAINFEATURE", False)) if config is not None else False
+    if main_only and getattr(job, "video_type", None) != "series":
+        return MAIN_MOVIE_MIN_SECONDS
+    return OTHER_MIN_SECONDS

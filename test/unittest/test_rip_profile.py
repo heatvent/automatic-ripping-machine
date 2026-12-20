@@ -196,7 +196,9 @@ class TestRipProfileRoute(unittest.TestCase):
         self.assertNotIn("preset_dvd", html)
         self.assertIn('name="subs_forced"', html)
         self.assertIn("Rip Profile:", html)
-        self.assertIn("All Settings", html)
+        self.assertIn('aria-label="Settings pages"', html)  # Rip Profile | System switch
+        self.assertIn('id="audio-cds"', html)
+        self.assertIn('id="abcdeSettings"', html)
 
     def test_settings_page_links_to_profile(self):
         path = os.path.join(os.path.dirname(__file__),

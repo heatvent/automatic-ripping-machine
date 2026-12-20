@@ -473,10 +473,6 @@ function updateModal(modal, modalTitle = "", modalBody = "") {
             modalTitle = "Delete This Job Forever?";
             modalBody = "The job is removed from History. This can't be undone.";
             break;
-        case "fixperms":
-            modalTitle = "Fix This Job's Folder Permissions?";
-            modalBody = "Sets the file permissions from Settings. This may not work on every file system.";
-            break;
         case "search":
             modalTitle = "Search the Database";
             modalBody = `<div class="input-group mb-3"><div class="input-group-prepend"><span class="input-group-text" id="searchlabel">Search </span></div>

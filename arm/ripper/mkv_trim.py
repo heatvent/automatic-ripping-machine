@@ -9,7 +9,9 @@ re-encoded, and a file that already matches is left alone.
 Some discs carry the foreign-dialogue lines as a second, much smaller subtitle
 track in the same language without marking anything forced (X-Men: First
 Class). Such a track counts as the forced track: it is kept, named
-"Foreign Audio" and flagged forced.
+"Foreign Audio" and flagged forced. Track sizes come from mkvmerge's
+statistics tags; MakeMKV's raw rips have none, so they are estimated by
+sampling the file (mkv_sample).
 """
 
 import json
@@ -19,6 +21,7 @@ import shutil
 import subprocess
 
 from arm.config.makemkv_select import SELECTION_DEFAULTS, selection_language
+from arm.ripper import mkv_sample
 
 # ISO 639-2 has two codes for some languages (B and T); mkvmerge may report either.
 _LANG_ALIASES = {
@@ -32,6 +35,9 @@ MKVMERGE_TIMEOUT = 4 * 3600
 # A same-language track with under this share of the largest one's pictures
 # holds only the foreign-dialogue lines.
 SMALL_TRACK_SHARE = 0.25
+# With sampled counts, the largest track must show at least this many events
+# before the comparison counts (too few means the sample says nothing).
+MIN_SAMPLED_EVENTS = 20
 FOREIGN_NAME = "Foreign Audio"
 
 
@@ -69,15 +75,32 @@ def _pictures(track):
     return None
 
 
-def small_foreign_track(full):
+def _sampled(track, counts):
+    """Sampled block count for ``track`` (by Matroska track number), or None."""
+    if not counts:
+        return None
+    number = (track.get("properties") or {}).get("number")
+    if number is None:
+        return None
+    return counts.get(int(number), 0)
+
+
+def small_foreign_track(full, counts=None):
     """The small foreign-dialogue track among ``full`` tracks, or None.
 
-    Needs at least two tracks with statistics; the smallest counts when it has
-    under SMALL_TRACK_SHARE of the largest one's pictures.
+    Needs at least two tracks with sizes: mkvmerge's statistics, else the
+    sampled block ``counts``. The smallest counts when it has under
+    SMALL_TRACK_SHARE of the largest one's pictures.
     """
     sized = [(t, _pictures(t)) for t in full]
-    if len(sized) < 2 or any(count is None for _, count in sized):
+    if len(sized) < 2:
         return None
+    if any(count is None for _, count in sized):
+        sized = [(t, _sampled(t, counts)) for t in full]
+        if any(count is None for _, count in sized):
+            return None
+        if max(count for _, count in sized) < MIN_SAMPLED_EVENTS:
+            return None
     smallest = min(sized, key=lambda item: item[1])
     largest = max(count for _, count in sized)
     if smallest[1] < largest * SMALL_TRACK_SHARE:
@@ -91,12 +114,26 @@ def needs_foreign_name(track):
     return "forced" not in name and "foreign" not in name
 
 
-def plan_subtitles(tracks, mode, lang):
+def needs_sampling(tracks, mode, lang):
+    """True when only a size sample can tell whether a small foreign track exists."""
+    if mode not in ("forced", "one_plus_forced"):
+        return False
+    want = _norm_lang(lang)
+    in_lang = [t for t in tracks if t.get("type") == "subtitles"
+               and _norm_lang((t.get("properties") or {}).get("language")) == want]
+    if any(is_forced_only(t) for t in in_lang) or len(in_lang) < 2:
+        return False
+    return any(_pictures(t) is None for t in in_lang)
+
+
+def plan_subtitles(tracks, mode, lang, counts=None):
     """Decide which subtitle tracks to keep.
 
     :param tracks: mkvmerge -J "tracks" list
     :param mode: one of SUBTITLE_MODES
     :param lang: 3-letter language code
+    :param counts: sampled blocks per track number (mkv_sample), for files
+        without statistics
     :return: (keep_ids, forced_ids) - subtitle track ids to keep, in file
         order, and which of them are forced-only
     """
@@ -106,7 +143,7 @@ def plan_subtitles(tracks, mode, lang):
     full = [t for t in in_lang if not is_forced_only(t)]
     forced = [t for t in in_lang if is_forced_only(t)]
     if not forced:
-        small = small_foreign_track(full)
+        small = small_foreign_track(full, counts)
         if small is not None:
             forced = [small]
             full = [t for t in full if t is not small]
@@ -177,7 +214,9 @@ def trim_file(path, config):
     tracks = info.get("tracks") or []
     subs = [t["id"] for t in tracks if t.get("type") == "subtitles"]
     mode = subtitle_mode(config)
-    keep, forced_ids = plan_subtitles(tracks, mode, selection_language(config))
+    lang = selection_language(config)
+    counts = mkv_sample.track_block_counts(path) if needs_sampling(tracks, mode, lang) else None
+    keep, forced_ids = plan_subtitles(tracks, mode, lang, counts)
     by_id = {t["id"]: t for t in tracks}
     flags_wrong = [by_id[i] for i in forced_ids
                    if not (by_id[i].get("properties") or {}).get("forced_track")

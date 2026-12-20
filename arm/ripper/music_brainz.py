@@ -509,7 +509,7 @@ def identify_with_retry(job, delays=(5.0, 15.0)):
 
 
 def apply_manual_pick(job):
-    """Make sure a release picked during the manual wait is what gets ripped.
+    """Make sure a release picked in the UI is what gets ripped.
 
     The UI stores the pick's MBID in crc_id and the display name in
     title_manual. If the job's artist/album/tracks don't belong to that pick

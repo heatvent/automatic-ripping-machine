@@ -75,6 +75,21 @@ class TestPlanSubtitles(unittest.TestCase):
         self.assertEqual(mkv_trim.plan_subtitles([VIDEO, AUDIO, big, small], "one_plus_forced", "eng"),
                          ([2], []))
 
+    def test_raw_rip_uses_sampled_counts(self):
+        # MakeMKV raw rip: no statistics; Matroska track numbers 3, 5, 6
+        full, small, sdh = sub(2), sub(3), sub(4, name="SDH")
+        for track, number in ((full, 3), (small, 5), (sdh, 6)):
+            track["properties"]["number"] = number
+        tracks = [VIDEO, AUDIO, full, small, sdh]
+        self.assertTrue(mkv_trim.needs_sampling(tracks, "one_plus_forced", "eng"))
+        counts = {1: 4000, 2: 16000, 3: 92, 5: 8, 6: 95}
+        self.assertEqual(mkv_trim.plan_subtitles(tracks, "one_plus_forced", "eng", counts), ([2, 3], [3]))
+        # Too few events in the sample: no guess
+        self.assertEqual(mkv_trim.plan_subtitles(tracks, "one_plus_forced", "eng", {3: 9, 5: 1, 6: 10}),
+                         ([2], []))
+        self.assertFalse(mkv_trim.needs_sampling(tracks, "one", "eng"))
+        self.assertFalse(mkv_trim.needs_sampling(SDH, "one_plus_forced", "eng"))
+
     def test_unknown_mode_means_default(self):
         self.assertEqual(mkv_trim.subtitle_mode({"MKV_SUBTITLES": "bogus"}), "one_plus_forced")
         self.assertEqual(mkv_trim.subtitle_mode({}), "one_plus_forced")
@@ -114,6 +129,18 @@ class TestTrimFile(unittest.TestCase):
         with open(self.path, "rb") as handle:
             self.assertEqual(handle.read(), b"y" * 900)
         self.assertFalse(os.path.exists(self.path + ".trim.tmp"))
+
+    def test_raw_rip_is_sampled_before_trimming(self):
+        full, small = sub(2), sub(3)
+        full["properties"]["number"] = 3
+        small["properties"]["number"] = 4
+        with mock.patch("subprocess.run", side_effect=self.fake_run([VIDEO, AUDIO, full, small])), \
+                mock.patch("arm.ripper.mkv_sample.track_block_counts", return_value={3: 90, 4: 7}) as sampler:
+            mkv_trim.trim_file(self.path, {"MKV_SUBTITLES": "one_plus_forced"})
+        sampler.assert_called_once_with(self.path)
+        propedit = self.calls[-1]
+        self.assertEqual(propedit[0], "mkvpropedit")
+        self.assertIn("name=Foreign Audio", propedit)
 
     def test_nothing_to_do(self):
         tracks = [VIDEO, AUDIO, sub(2), sub(3, name="Foreign Audio", forced=True)]

@@ -236,7 +236,7 @@ def notificationview_redirect():
 
 
 def validate_program_settings(form_data):
-    """Check settings that name programs/scripts or config files.
+    """Check settings that name config files.
 
     Only values that differ from arm.yaml are checked, so an existing
     setting never blocks saving unrelated changes.
@@ -247,9 +247,7 @@ def validate_program_settings(form_data):
         current = "" if cfg.arm_config.get(key) is None else str(cfg.arm_config.get(key)).strip()
         if value == current:
             continue
-        if key in security.SCRIPT_SETTING_KEYS:
-            error = security.script_setting_error(value)
-        elif key == "ABCDE_CONFIG_FILE":
+        if key == "ABCDE_CONFIG_FILE":
             error = security.abcde_path_error(value, cfg.arm_config_path)
         else:
             error = None
@@ -271,7 +269,7 @@ def save_settings():
     success = False
     arm_cfg = {}
     restart_needed = False
-    restart_keys = ("DISABLE_LOGIN", "WEBSERVER_IP", "WEBSERVER_PORT", "ARM_CHILDREN")
+    restart_keys = ("DISABLE_LOGIN", "WEBSERVER_IP", "WEBSERVER_PORT")
     before = {key: str(cfg.arm_config.get(key)) for key in restart_keys}
     form = SettingsForm()
     if form.validate_on_submit():
@@ -852,10 +850,16 @@ def rip_profile():
         return redirect(url_for("route_settings.rip_profile"))
 
     profile = profile_utils.profile_from_config(cfg.arm_config)
-    session["page_title"] = "Rip Profile"
+    session["page_title"] = "Settings"
     return render_template("settings/rip_profile.html",
                            form=form,
                            profile=profile,
                            summary=profile_utils.profile_summary(profile),
                            languages=profile_utils.language_choices(),
-                           read_only=read_only)
+                           read_only=read_only,
+                           settings=cfg.arm_config,
+                           jsoncomments=ui_utils.generate_comments(),
+                           setting_label=setting_label,
+                           abcde_groups=abcde_groups_for_ui(cfg.abcde_config),
+                           abcde_read_only=is_read_only(cfg.abcde_config_path),
+                           ripper_read_only=read_only)

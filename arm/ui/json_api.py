@@ -36,12 +36,8 @@ from arm.ui.workflow import job_workflow_status
 
 
 def _job_minlength(job):
-    if job.config is None:
-        return 0
-    try:
-        return int(job.config.MINLENGTH or 0)
-    except (TypeError, ValueError):
-        return 0
+    from arm.config.makemkv_select import min_title_seconds
+    return min_title_seconds(job)
 
 
 def _suggested_track(candidates):
@@ -864,13 +860,9 @@ def change_job_params(config_id):
     if form.validate():
         app.logger.debug("Valid")
         job.disctype = format(form.DISCTYPE.data)
-        config.MINLENGTH = format(form.MINLENGTH.data)
-        config.MAXLENGTH = format(form.MAXLENGTH.data)
-        config.RIPMETHOD = format(form.RIPMETHOD.data)
         config.MAINFEATURE = bool(form.MAINFEATURE.data)
         args = {'disctype': job.disctype}
-        message = f'Parameters changed. Rip Method={config.RIPMETHOD}, Main Feature={config.MAINFEATURE},' \
-                  f'Minimum Length={config.MINLENGTH}, Maximum Length={config.MAXLENGTH}, Disctype={job.disctype}'
+        message = f'Parameters changed. Main Movie Only={config.MAINFEATURE}, Disc Type={job.disctype}'
         database_updater(args, job)
 
         return {'message': message, 'form': 'change_job_params', "success": True}

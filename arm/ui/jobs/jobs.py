@@ -126,7 +126,7 @@ def technical_rows(job, date_format):
             continue
         rows.append((key, _technical_value(getattr(job, key, None), date_format)))
     if job.config is not None:
-        for key in ("RIPMETHOD", "MAINFEATURE", "MINLENGTH", "MAXLENGTH"):
+        for key in ("MAINFEATURE",):
             rows.append((key, _technical_value(getattr(job.config, key, None), date_format)))
     return rows
 
@@ -632,8 +632,7 @@ def list_titles():
 
 # /json modes that change state: POST only (Flask-WTF checks the CSRF token).
 POST_ONLY_JSON_MODES = frozenset({
-    'delete', 'abandon', 'restart', 'select_playlist', 'fixperms',
-    'send_item', 'change_job_params',
+    'delete', 'abandon', 'restart', 'select_playlist', 'change_job_params',
 })
 
 
@@ -678,9 +677,7 @@ def feed_json():
                 'funct': json_api.get_x_jobs,
                 'args': (JobState.SUCCESS.value,),
             },
-            'fixperms': {'funct': ui_utils.fix_permissions, 'args': ('j_id',)},
             'joblist': {'funct': json_api.get_x_jobs, 'args': ('joblist',)},
-            'send_item': {'funct': ui_utils.send_to_remote_db, 'args': ('j_id',)},
             'change_job_params': {'funct': json_api.change_job_params, 'args': ('config_id',)},
             'restart': {'funct': json_api.restart_ui, 'args': ()},
             'select_playlist': {'funct': json_api.select_playlist, 'args': ('j_id', 'track')},

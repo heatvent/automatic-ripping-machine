@@ -30,6 +30,7 @@ from arm.config.makemkv_select import (
     format_version_choice,
     main_title_ask_seconds,
     main_title_pick_mode,
+    min_title_seconds,
     pick_main_title,
     should_ask_main_title,
     version_candidates,
@@ -609,8 +610,8 @@ def makemkv_info(job, select=None, index=9999, options=None):
     if not isinstance(options, list):
         raise TypeError(options)
     # 1MB cache size to get info on the specified disc(s)
-    info_options = ["info", "--cache=1"] + options + [f"disc:{index:d}", f"--minlength={job.config.MINLENGTH}"]
-    wait_time = job.config.MANUAL_WAIT_TIME
+    info_options = ["info", "--cache=1"] + options + [f"disc:{index:d}", f"--minlength={min_title_seconds(job)}"]
+    wait_time = INFO_PENALTY_SECONDS
     max_processes = cfg.arm_config["MAX_CONCURRENT_MAKEMKVINFO"]
     job.status = JobState.VIDEO_WAITING.value
     db.session.commit()
@@ -643,30 +644,6 @@ def get_drives(job):
     for drive in makemkv_info(job, select=OutputType.DRV):
         if drive.attached:
             yield drive
-
-
-def makemkv_backup(job, rawpath):
-    """
-    Rip BluRay with Backup Method
-
-    Parameters:
-        job: arm.models.job.Job
-        rawpath:
-    """
-    # backup method
-    cmd = [
-        "backup",
-        "--decrypt",
-    ]
-    cmd += shlex.split(job.config.MKV_ARGS)
-    cmd += [
-        f"--minlength={job.config.MINLENGTH}",
-        f"--progress={progress_log(job)}",
-        f"disc:{job.drive.mdisc:d}",
-        rawpath,
-    ]
-    logging.info("Backing up disc")
-    collections.deque(run(cmd, OutputType.MSG), maxlen=0)
 
 
 def makemkv_mkv(job, rawpath):
@@ -720,8 +697,8 @@ def makemkv_mkv(job, rawpath):
         wait_for_titles_choice(job)
         process_single_tracks(job, rawpath, "manual")
 
-    # if no maximum length, process the whole disc in one command
-    elif int(job.config.MAXLENGTH) > 99998:
+    # Whole disc: one MakeMKV command for every title over the minimum length
+    else:
         cmd = [
             "mkv",
         ]
@@ -731,12 +708,10 @@ def makemkv_mkv(job, rawpath):
             f"dev:{job.devpath}",
             "all",
             rawpath,
-            f"--minlength={job.config.MINLENGTH}",
+            f"--minlength={min_title_seconds(job)}",
         ]
         logging.info("Process all tracks from disc.")
         collections.deque(run(cmd, OutputType.MSG), maxlen=0)
-    else:
-        process_single_tracks(job, rawpath, 'auto')
 
 
 def makemkv(job):
@@ -755,7 +730,7 @@ def makemkv(job):
         logging.info(f"MakeMKV selection rule: {selection}")
     except OSError as error:
         logging.warning(f"Could not write MakeMKV selection rule: {error}")
-    logging.info(f"Starting MakeMKV rip. Method is {job.config.RIPMETHOD}")
+    logging.info("Starting MakeMKV rip (MKV titles).")
     # get MakeMKV disc number
     # Fix: Check if job.drive is None before accessing job.drive.mdisc
     if job.drive is None or job.drive.mdisc is None:
@@ -786,14 +761,7 @@ def makemkv(job):
         logging.info(f"Lossless movie: ripping straight to the movie share ({raw_base}).")
     rawpath = setup_rawpath(job, os.path.join(raw_base, str(job.title)), raw_base)
     logging.info(f"Processing files to: {rawpath}")
-    # Rip BluRay
-    if (job.config.RIPMETHOD in ("backup", "backup_dvd")) and job.disctype == "bluray":
-        makemkv_backup(job, rawpath)
-    # Rip BluRay or DVD
-    elif job.config.RIPMETHOD == "mkv" or job.disctype == "dvd":
-        makemkv_mkv(job, rawpath)
-    else:
-        logging.info("I'm confused what to do....  Passing on MakeMKV")
+    makemkv_mkv(job, rawpath)
     job.eject()
     logging.info(f"Exiting MakeMKV processing with return value of: {rawpath}")
     return rawpath
@@ -819,7 +787,7 @@ def rip_mainfeature(job, track, rawpath):
         f"dev:{job.devpath}",
         track.track_number,
         rawpath,
-        f"--minlength={job.config.MINLENGTH}",
+        f"--minlength={min_title_seconds(job)}",
     ]
     logging.info("Ripping main feature")
     # Possibly update db to say track was ripped
@@ -839,17 +807,10 @@ def process_single_tracks(job, rawpath, mode: str):
     if mode == 'auto':
         # Process single track automatically based on start and finish times
         for track in job.tracks:
-            if track.length < int(job.config.MINLENGTH):
+            if track.length < min_title_seconds(job):
                 # too short
                 logging.info(f"Track #{track.track_number} of {job.no_of_titles}. Length ({track.length}) "
-                             f"is less than minimum length ({job.config.MINLENGTH}).  Skipping")
-                track.process = False
-
-            elif track.length > int(job.config.MAXLENGTH):
-                # too long
-                logging.info(f"Track #{track.track_number} of {job.no_of_titles}. "
-                             f"Length ({track.length}) is greater than maximum length ({job.config.MAXLENGTH}).  "
-                             "Skipping")
+                             f"is less than the minimum length ({min_title_seconds(job)}).  Skipping")
                 track.process = False
             else:
                 # track is just right
@@ -870,7 +831,7 @@ def process_single_tracks(job, rawpath, mode: str):
         ]
         cmd += shlex.split(job.config.MKV_ARGS)
         cmd += [
-            f"--minlength={job.config.MINLENGTH}",
+            f"--minlength={min_title_seconds(job)}",
             f"--progress={logfile_base}",
             f"dev:{job.devpath}",
             track.track_number,
@@ -1125,15 +1086,12 @@ def get_track_info(index, job):
 
 
 PLAYLIST_WAIT_SECONDS = 300
+# Pause after a MakeMKV info scan when MAX_CONCURRENT_MAKEMKVINFO limits scans.
+INFO_PENALTY_SECONDS = 60
 
 
 def _job_minlength(job):
-    if job.config is None:
-        return 0
-    try:
-        return int(job.config.MINLENGTH or 0)
-    except (TypeError, ValueError):
-        return 0
+    return min_title_seconds(job)
 
 
 def warn_obfuscated_playlists(job):
@@ -1318,7 +1276,7 @@ def select_main_title(job, always_ask=False):
         return [track]
     runtime = official_runtime_for_job(job)
     minlength = _job_minlength(job)
-    maxlength = getattr(job.config, "MAXLENGTH", None)
+    maxlength = None
     track, reason = pick_main_title(tracks, runtime, mode, minlength, maxlength)
     candidates = version_candidates(tracks, runtime, minlength, maxlength)
     ask_seconds = main_title_ask_seconds(cfg.arm_config.get("MAIN_TITLE_ASK_SECONDS"))
@@ -1343,7 +1301,7 @@ def _manual_main_title(job, tracks):
     ask_seconds = max(MANUAL_PICK_SECONDS,
                       main_title_ask_seconds(cfg.arm_config.get("MAIN_TITLE_ASK_SECONDS")))
     minlength = _job_minlength(job)
-    maxlength = getattr(job.config, "MAXLENGTH", None)
+    maxlength = None
     runtime = None
     if _uses_runtime_pick(job) and getattr(job, "imdb_id", None):
         mode = main_title_pick_mode(cfg.arm_config.get("MAIN_TITLE_PICK"))

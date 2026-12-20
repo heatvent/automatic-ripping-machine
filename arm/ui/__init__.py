@@ -7,7 +7,6 @@ from flask import Flask, logging, current_app  # noqa: F401
 from flask.logging import default_handler  # noqa: F401
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
-from flask_cors import CORS
 from flask_wtf import CSRFProtect
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -16,7 +15,7 @@ from arm.ripper.logger import short_format
 from flask_login import LoginManager
 import bcrypt  # noqa: F401
 import arm.config.config as cfg
-from arm.config.config_utils import cors_origins_from_children, load_or_create_secret_key
+from arm.config.config_utils import load_or_create_secret_key
 
 sqlitefile = 'sqlite:///' + cfg.arm_config['DBFILE']
 
@@ -45,9 +44,6 @@ dictConfig({
 app = Flask(__name__)
 csrf = CSRFProtect()
 csrf.init_app(app)
-_cors_origins = cors_origins_from_children(cfg.arm_config.get("ARM_CHILDREN"))
-if _cors_origins:
-    CORS(app, resources={r"/json": {"origins": _cors_origins}})
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -100,14 +96,12 @@ from arm.ui.auth.auth import route_auth  # noqa: E402,F811
 from arm.ui.database.database import route_database  # noqa: E402,F811
 from arm.ui.history.history import route_history  # noqa: E402,F811
 from arm.ui.jobs.jobs import route_jobs  # noqa: E402,F811
-from arm.ui.sendmovies.sendmovies import route_sendmovies  # noqa: E402,F811
 app.register_blueprint(route_settings)
 app.register_blueprint(route_logs)
 app.register_blueprint(route_auth)
 app.register_blueprint(route_database)
 app.register_blueprint(route_history)
 app.register_blueprint(route_jobs)
-app.register_blueprint(route_sendmovies)
 
 
 @app.context_processor

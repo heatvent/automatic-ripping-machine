@@ -72,14 +72,20 @@ def load_or_create_secret_key(secret_path, environ=None):
 
 HIDDEN_SETTING_KEYS = frozenset({
     "UNIDENTIFIED_EJECT",
-    "UMASK",
-    "RIPMETHOD_DVD",
-    "RIPMETHOD_BR",
 })
 
-# Settings ARM no longer uses (transcoding and data discs were removed).
-# They are dropped from arm.yaml the next time it is loaded.
+# Settings ARM no longer uses. They are dropped from arm.yaml the next time
+# it is loaded. Phase 1: transcoding and data discs. Phase 2: manual wait,
+# title lengths, rip method, Emby, file permissions, child servers, the old
+# notification services (use Apprise) and the ARM title database upload.
 REMOVED_SETTING_KEYS = frozenset({
+    "MANUAL_WAIT", "MANUAL_WAIT_TIME", "MINLENGTH", "MAXLENGTH",
+    "RIPMETHOD", "RIPMETHOD_DVD", "RIPMETHOD_BR",
+    "EMBY_REFRESH", "EMBY_SERVER", "EMBY_PORT", "EMBY_CLIENT", "EMBY_DEVICE",
+    "EMBY_DEVICEID", "EMBY_USERNAME", "EMBY_USERID", "EMBY_PASSWORD", "EMBY_API_KEY",
+    "UMASK", "SET_MEDIA_PERMISSIONS", "CHMOD_VALUE", "SET_MEDIA_OWNER", "CHOWN_USER", "CHOWN_GROUP",
+    "ARM_CHILDREN", "ARM_API_KEY",
+    "PB_KEY", "IFTTT_KEY", "IFTTT_EVENT", "PO_USER_KEY", "PO_APP_KEY", "JSON_URL", "BASH_SCRIPT",
     "SKIP_TRANSCODE", "TRANSCODE_PATH", "MAX_CONCURRENT_TRANSCODES",
     "HB_PRESET_DVD", "HB_PRESET_BD", "HB_ARGS_DVD", "HB_ARGS_BD",
     "HANDBRAKE_CLI", "HANDBRAKE_LOCAL", "DEST_EXT",
@@ -89,19 +95,13 @@ REMOVED_SETTING_KEYS = frozenset({
 
 BOOLEAN_SETTING_KEYS = frozenset({
     "PREVENT_99", "ARM_CHECK_UDF", "DISABLE_LOGIN",
-    "MANUAL_WAIT", "ALLOW_DUPLICATES", "AUTO_EJECT",
-    "SET_MEDIA_PERMISSIONS", "SET_MEDIA_OWNER", "DELRAWFILES",
-    "MAINFEATURE", "EMBY_REFRESH", "NOTIFY_RIP",
+    "ALLOW_DUPLICATES", "AUTO_EJECT", "DELRAWFILES",
+    "MAINFEATURE", "NOTIFY_RIP",
     "NOTIFY_TRANSCODE", "NOTIFY_JOBID", "GET_VIDEO_TITLE",
     "MKV_INCLUDE_CORE", "MKV_EXCLUDE_COMMENTARY",
 })
 
 ENUM_SETTING_CHOICES = {
-    "RIPMETHOD": (
-        ("mkv", "MKV Titles"),
-        ("backup", "Blu-ray Disc Backup"),
-        ("backup_dvd", "DVD Backup Extract"),
-    ),
     "VIDEOTYPE": (
         ("auto", "Auto"),
         ("series", "Series"),
@@ -214,16 +214,6 @@ def setting_value_as_text(value):
     return str(value)
 
 
-def cors_origins_from_children(arm_children):
-    """CORS origins for ARM_CHILDREN URLs. Empty means same-origin only."""
-    origins = []
-    for part in str(arm_children or "").split(","):
-        origin = part.strip().rstrip("/")
-        if origin:
-            origins.append(origin)
-    return origins
-
-
 def arm_yaml_check_groups(comments, key):
     """
     Check the current key to be added to arm.yaml and insert the group
@@ -234,10 +224,7 @@ def arm_yaml_check_groups(comments, key):
     """
     comment_groups = {'COMPLETED_PATH': "\n" + comments['ARM_CFG_GROUPS']['DIR_SETUP'],
                       'WEBSERVER_IP': "\n" + comments['ARM_CFG_GROUPS']['WEB_SERVER'],
-                      'SET_MEDIA_PERMISSIONS': "\n" + comments['ARM_CFG_GROUPS']['FILE_PERMS'],
-                      'RIPMETHOD': "\n" + comments['ARM_CFG_GROUPS']['MAKE_MKV'],
-                      'EMBY_REFRESH': "\n" + comments['ARM_CFG_GROUPS']['EMBY']
-                                      + "\n" + comments['ARM_CFG_GROUPS']['EMBY_ADDITIONAL'],
+                      'MAKEMKV_PERMA_KEY': "\n" + comments['ARM_CFG_GROUPS']['MAKE_MKV'],
                       'NOTIFY_RIP': "\n" + comments['ARM_CFG_GROUPS']['NOTIFY_PERMS'],
                       'APPRISE': "\n" + comments['ARM_CFG_GROUPS']['APPRISE']}
     if key in comment_groups:

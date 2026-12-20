@@ -9,7 +9,7 @@
 let hrrref = "";
 let activeJob = null;
 let actionType = null;
-var activeServers = [];
+var activeServers = [location.origin];
 var activeJobs = [];
 let homeLoaded = false;
 
@@ -36,7 +36,6 @@ function showPickError(jobId) {
 }
 
 $(document).ready(function () {
-    pushChildServers();
     updateHomeEmptyState();
     refreshJobs();
     activeTab("home");
@@ -367,21 +366,3 @@ function refreshJobs() {
     });
 }
 
-/**
- * Function to push all child servers from arm.yaml config into links on the homepage
- */
-function pushChildServers() {
-    activeServers.push(location.origin);
-    const childs = $("#children");
-    const children = childs.text().trim();
-    if (children) {
-        const childLinks = [];
-        const childrenArr = children.split(",");
-        $.each(childrenArr, function (_index, value) {
-            activeServers.push(value);
-            const href = safeUrl(value.trim(), "#");
-            childLinks.push(`<a target="_blank" rel="noopener" href="${escapeHtml(href)}">${escapeHtml(value)}</a>`);
-        });
-        childs.html(`<strong>Other ARM Servers</strong><br />${childLinks.join("<br />")}`);
-    }
-}

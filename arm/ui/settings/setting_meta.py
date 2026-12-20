@@ -1,7 +1,6 @@
 """Friendly labels, grouping, and validation for ARM settings UI."""
 
 import html as html_module
-import re
 
 from arm.config.config_utils import (
     BOOLEAN_SETTING_KEYS,
@@ -11,17 +10,11 @@ from arm.config.config_utils import (
 
 SETTING_LABELS = {
     "ARM_NAME": "Machine Name",
-    "ARM_CHILDREN": "Child ARM Servers",
     "PREVENT_99": "Block DVD Title 99 Protection",
     "ARM_CHECK_UDF": "Check Data vs Video Discs",
     "GET_VIDEO_TITLE": "Look Up Video Titles",
-    "ARM_API_KEY": "ARM Title API Key",
     "DISABLE_LOGIN": "Disable Sign-In",
     "VIDEOTYPE": "Video Type",
-    "MINLENGTH": "Minimum Title Length (Seconds)",
-    "MAXLENGTH": "Maximum Title Length (Seconds)",
-    "MANUAL_WAIT": "Wait for Manual Title",
-    "MANUAL_WAIT_TIME": "Manual Wait Time (Seconds)",
     "DATE_FORMAT": "Date Format",
     "CLOCK_FORMAT": "Clock Format",
     "ALLOW_DUPLICATES": "Allow Duplicate Rips",
@@ -42,13 +35,7 @@ SETTING_LABELS = {
     "WEBSERVER_IP": "UI Bind Address",
     "WEBSERVER_PORT": "UI Port",
     "UI_BASE_URL": "Public UI URL",
-    "SET_MEDIA_PERMISSIONS": "Set File Permissions",
-    "CHMOD_VALUE": "Permission Mode",
-    "SET_MEDIA_OWNER": "Set File Owner",
-    "CHOWN_USER": "Owner Username",
-    "CHOWN_GROUP": "Owner Group",
     "MAKEMKV_PERMA_KEY": "License Key",
-    "RIPMETHOD": "Rip Method",
     "MKV_LANG": "Language",
     "MKV_VIDEO": "Video",
     "MKV_AUDIO": "Audio",
@@ -60,28 +47,11 @@ SETTING_LABELS = {
     "MAINFEATURE": "Main Movie Only",
     "MAIN_TITLE_PICK": "Main Title Pick",
     "MAIN_TITLE_ASK_SECONDS": "Ask Which Version (Seconds)",
-    "EMBY_REFRESH": "Refresh Emby Library",
-    "EMBY_SERVER": "Emby Server",
-    "EMBY_PORT": "Emby Port",
-    "EMBY_CLIENT": "Emby Client Name",
-    "EMBY_DEVICE": "Emby Device Name",
-    "EMBY_DEVICEID": "Emby Device ID",
-    "EMBY_USERNAME": "Emby Username",
-    "EMBY_USERID": "Emby User ID",
-    "EMBY_PASSWORD": "Emby Password Hash",
-    "EMBY_API_KEY": "Emby API Key",
     "NOTIFY_RIP": "Notify When Rip Finishes",
     "NOTIFY_TRANSCODE": "Notify When Job Finishes",
     "NOTIFY_JOBID": "Include Job ID",
-    "PB_KEY": "Pushbullet Key",
-    "IFTTT_KEY": "IFTTT Key",
-    "IFTTT_EVENT": "IFTTT Event Name",
-    "PO_USER_KEY": "Pushover User Key",
-    "PO_APP_KEY": "Pushover App Key",
-    "BASH_SCRIPT": "Notification Script",
     "OMDB_API_KEY": "OMDb API Key",
     "TMDB_API_KEY": "TMDb API Key",
-    "JSON_URL": "JSON Webhook URL",
     "APPRISE": "Apprise Config File",
     "index_refresh": "Home Refresh Interval (Milliseconds)",
     "database_limit": "History per Page",
@@ -91,17 +61,13 @@ SETTING_LABELS = {
 
 GENERAL_SETTING_GROUPS = (
     ("identity", "Identity", (
-        "ARM_NAME", "DISABLE_LOGIN", "DATE_FORMAT", "CLOCK_FORMAT", "ARM_CHILDREN",
+        "ARM_NAME", "DISABLE_LOGIN", "DATE_FORMAT", "CLOCK_FORMAT",
     )),
     ("logging", "Logging", (
         "LOGLEVEL", "LOGLIFE",
     )),
     ("web", "Web Server", (
         "WEBSERVER_IP", "WEBSERVER_PORT", "UI_BASE_URL",
-    )),
-    ("permissions", "File Permissions", (
-        "SET_MEDIA_PERMISSIONS", "CHMOD_VALUE", "SET_MEDIA_OWNER",
-        "CHOWN_USER", "CHOWN_GROUP",
     )),
     ("paths", "Install Paths", (
         "LOGPATH", "DBFILE", "INSTALLPATH",
@@ -113,10 +79,12 @@ SETTING_GROUP_INTROS = {
         "Look up the disc's title before ripping starts."
     ),
     "tracks": (
-        "Which titles are ripped from a movie disc."
+        "How ARM picks the main movie and handles unusual discs. Main Movie Only or Whole Disc "
+        "is chosen on the Rip Profile."
     ),
     "rip": (
-        "The disc is copied losslessly to MKV files. The tray ejects when this finishes."
+        "The disc is copied losslessly to MKV files. The tray ejects when this finishes. "
+        "Language, audio and subtitles are chosen on the Rip Profile."
     ),
     "copy": (
         "Where finished rips go. Movies are ripped straight into the Movie Library Share; "
@@ -127,46 +95,28 @@ SETTING_GROUP_INTROS = {
 RIPPER_SETTING_GROUPS = (
     ("identify", "Identify", (
         "GET_VIDEO_TITLE", "VIDEOTYPE", "METADATA_PROVIDER", "OMDB_API_KEY",
-        "TMDB_API_KEY", "ARM_API_KEY",
+        "TMDB_API_KEY",
     )),
-    ("tracks", "Titles to Rip", (
-        "MINLENGTH", "MAXLENGTH", "MAINFEATURE", "MAIN_TITLE_PICK",
-        "MAIN_TITLE_ASK_SECONDS", "PREVENT_99",
-        "ARM_CHECK_UDF",
+    ("copy", "Library Folders", (
+        "MOVIES_PATH", "COMPLETED_PATH", "RAW_PATH", "EXTRAS_SUB", "ALLOW_DUPLICATES",
     )),
-    ("rip", "Ripping", (
-        "RIPMETHOD", "MKV_LANG", "MKV_VIDEO", "MKV_AUDIO",
-        "MKV_INCLUDE_CORE", "MKV_EXCLUDE_COMMENTARY", "MKV_SUBTITLES",
-        "MAKEMKV_PERMA_KEY", "MKV_ARGS", "MAX_CONCURRENT_MAKEMKVINFO", "DELRAWFILES",
+    ("tracks", "Picking Titles", (
+        "MAIN_TITLE_PICK", "MAIN_TITLE_ASK_SECONDS", "PREVENT_99", "ARM_CHECK_UDF", "AUTO_EJECT",
     )),
-    ("copy", "Copy to Library", (
-        "RAW_PATH", "COMPLETED_PATH", "MOVIES_PATH", "EXTRAS_SUB",
-    )),
-    ("flow", "Job Flow", (
-        "MANUAL_WAIT", "MANUAL_WAIT_TIME", "ALLOW_DUPLICATES", "AUTO_EJECT",
+    ("rip", "MakeMKV", (
+        "MAKEMKV_PERMA_KEY", "MKV_VIDEO", "MKV_INCLUDE_CORE",
+        "MKV_ARGS", "MAX_CONCURRENT_MAKEMKVINFO", "DELRAWFILES",
     )),
 )
+
+# Shown only on the Rip Profile page (never on System).
+RIP_PROFILE_YAML_KEYS = frozenset({
+    "MAINFEATURE", "MKV_LANG", "MKV_AUDIO", "MKV_SUBTITLES", "MKV_EXCLUDE_COMMENTARY",
+})
 
 NOTIFY_SETTING_GROUPS = (
     ("when", "When to Notify", (
         "NOTIFY_RIP", "NOTIFY_TRANSCODE", "NOTIFY_JOBID",
-    )),
-    ("ifttt", "IFTTT", (
-        "IFTTT_KEY", "IFTTT_EVENT",
-    )),
-    ("pushover", "Pushover", (
-        "PO_USER_KEY", "PO_APP_KEY",
-    )),
-    ("pushbullet", "Pushbullet", (
-        "PB_KEY",
-    )),
-    ("webhooks", "Script and Webhook", (
-        "BASH_SCRIPT", "JSON_URL",
-    )),
-    ("emby", "Emby", (
-        "EMBY_REFRESH", "EMBY_SERVER", "EMBY_PORT", "EMBY_API_KEY",
-        "EMBY_USERNAME", "EMBY_PASSWORD", "EMBY_USERID",
-        "EMBY_CLIENT", "EMBY_DEVICE", "EMBY_DEVICEID",
     )),
     ("apprise", "Apprise File", (
         "APPRISE",
@@ -183,12 +133,11 @@ NONEMPTY_SETTING_KEYS = frozenset({
 })
 
 INTEGER_SETTING_KEYS = frozenset({
-    "MINLENGTH", "MAXLENGTH", "MANUAL_WAIT_TIME", "MAIN_TITLE_ASK_SECONDS",
-    "MAX_CONCURRENT_MAKEMKVINFO",
-    "WEBSERVER_PORT", "LOGLIFE", "EMBY_PORT",
+    "MAIN_TITLE_ASK_SECONDS", "MAX_CONCURRENT_MAKEMKVINFO",
+    "WEBSERVER_PORT", "LOGLIFE",
 })
 
-PORT_SETTING_KEYS = frozenset({"WEBSERVER_PORT", "EMBY_PORT"})
+PORT_SETTING_KEYS = frozenset({"WEBSERVER_PORT"})
 
 
 # Words in generated labels (mostly notification service tokens) that read
@@ -271,7 +220,7 @@ def page_setting_groups(settings):
         ),
         "ripper": grouped_setting_keys(
             settings, RIPPER_SETTING_GROUPS,
-            exclude_keys=general_keys | notify_keys | CD_RIPPER_YAML_KEYS,
+            exclude_keys=general_keys | notify_keys | CD_RIPPER_YAML_KEYS | RIP_PROFILE_YAML_KEYS,
         ),
         "notify": grouped_setting_keys(
             settings, NOTIFY_SETTING_GROUPS, leftovers=False
@@ -285,8 +234,6 @@ def _require_int(errors, values, key, minimum=None, maximum=None):
         return
     text = values[key]
     if text == "":
-        if key in ("EMBY_PORT",):
-            return
         errors[key] = "Enter a number."
         return
     try:
@@ -312,23 +259,6 @@ def _validate_ripper_required(errors, values):
     for key in NONEMPTY_SETTING_KEYS:
         if key in values and values[key] == "":
             errors[key] = "This field is required."
-
-
-def _validate_ripper_chmod(errors, values):
-    chmod = values.get("CHMOD_VALUE")
-    if chmod is not None and chmod != "" and not re.fullmatch(r"[0-7]{3,4}", chmod):
-        errors["CHMOD_VALUE"] = "Use 3 or 4 octal digits, for example 775."
-
-
-def _validate_ripper_lengths(errors, values):
-    min_len = values.get("MINLENGTH")
-    max_len = values.get("MAXLENGTH")
-    try:
-        if min_len not in (None, "") and max_len not in (None, ""):
-            if int(min_len) > int(max_len):
-                errors["MAXLENGTH"] = "Must be at least the Minimum Title Length."
-    except ValueError:
-        pass
 
 
 def _validate_ripper_enums(errors, values):
@@ -358,8 +288,6 @@ def validate_ripper_form(form_data, current_settings=None):
 
     _validate_ripper_numbers(errors, values)
     _validate_ripper_required(errors, values)
-    _validate_ripper_chmod(errors, values)
-    _validate_ripper_lengths(errors, values)
     _validate_ripper_enums(errors, values)
     _validate_ripper_bools(errors, values)
     return errors

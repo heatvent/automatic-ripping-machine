@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 from arm.config.config_utils import (  # noqa: E402
     BOOLEAN_SETTING_KEYS,
     HIDDEN_SETTING_KEYS,
-    cors_origins_from_children,
     is_secret_setting_key,
     load_or_create_secret_key,
     mask_last,
@@ -65,18 +64,6 @@ class TestFlaskSecretKey(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(len(first), 64)
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-
-
-class TestCorsOrigins(unittest.TestCase):
-    def test_empty_children(self):
-        self.assertEqual(cors_origins_from_children(""), [])
-        self.assertEqual(cors_origins_from_children(None), [])
-
-    def test_splits_and_strips(self):
-        self.assertEqual(
-            cors_origins_from_children("http://192.168.0.100:8080/, http://arm2:8080"),
-            ["http://192.168.0.100:8080", "http://arm2:8080"],
-        )
 
 
 class TestDefaultPassword(unittest.TestCase):

@@ -145,10 +145,6 @@ def _validate_yaml_member(path, label, require_mapping=True):
 def _validate_arm_yaml(path):
     import arm.config.config as cfg
     loaded = _validate_yaml_member(path, "arm.yaml")
-    for key in security.SCRIPT_SETTING_KEYS:
-        value = loaded.get(key)
-        if value and security.script_setting_error(value, check_exists=False):
-            raise BackupError(f"The backup arm.yaml has an unsafe {key} value.")
     abcde_path = loaded.get("ABCDE_CONFIG_FILE")
     if abcde_path and security.abcde_path_error(abcde_path, cfg.arm_config_path):
         raise BackupError("The backup arm.yaml points ABCDE_CONFIG_FILE outside the config folder.")

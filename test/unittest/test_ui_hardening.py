@@ -62,7 +62,7 @@ class TestPostOnlyAndCsrf(unittest.TestCase):
 
     @patch("arm.ui.utils.authenticated_state", return_value=True)
     def test_json_write_modes_reject_get(self, _auth):
-        for mode in ("delete", "abandon", "restart", "select_playlist", "fixperms", "send_item"):
+        for mode in ("delete", "abandon", "restart", "select_playlist"):
             response = self.client.get(f"/json?mode={mode}&job=1")
             self.assertEqual(response.status_code, 405, mode)
             self.assertFalse(response.get_json()["success"])
@@ -146,23 +146,23 @@ class TestYamlWriter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "arm.yaml")
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("RIPMETHOD: mkv\n")
-            for bad in ("RIPMETHOD: [unclosed\n", "- a list\n", "OTHER: 1\n"):
+                handle.write("MKV_LANG: eng\n")
+            for bad in ("MKV_LANG: [unclosed\n", "- a list\n", "OTHER: 1\n"):
                 with self.assertRaises(ValueError):
-                    security.safe_write_yaml(path, bad, required_keys={"RIPMETHOD"})
+                    security.safe_write_yaml(path, bad, required_keys={"MKV_LANG"})
             with open(path, encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), "RIPMETHOD: mkv\n")
+                self.assertEqual(handle.read(), "MKV_LANG: eng\n")
 
     def test_good_content_replaced_with_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "arm.yaml")
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("RIPMETHOD: mkv\n")
-            security.safe_write_yaml(path, "RIPMETHOD: backup\n", required_keys={"RIPMETHOD"})
+                handle.write("MKV_LANG: eng\n")
+            security.safe_write_yaml(path, "MKV_LANG: ger\n", required_keys={"MKV_LANG"})
             with open(path, encoding="utf-8") as handle:
-                self.assertEqual(yaml.safe_load(handle), {"RIPMETHOD": "backup"})
+                self.assertEqual(yaml.safe_load(handle), {"MKV_LANG": "ger"})
             with open(path + ".bak", encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), "RIPMETHOD: mkv\n")
+                self.assertEqual(handle.read(), "MKV_LANG: eng\n")
 
 
 class TestSecretPlaceholder(unittest.TestCase):
@@ -194,13 +194,6 @@ class TestTitleInput(unittest.TestCase):
 
 
 class TestProgramSettings(unittest.TestCase):
-    def test_script_setting(self):
-        self.assertIsNone(security.script_setting_error(""))
-        self.assertIsNotNone(security.script_setting_error("/tmp/x; rm -rf /"))
-        self.assertIsNotNone(security.script_setting_error("$(id)"))
-        self.assertIsNotNone(security.script_setting_error("/no/such/script.sh"))
-        self.assertIsNone(security.script_setting_error("/bin/sh"))
-
     def test_abcde_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             arm_yaml = os.path.join(tmp, "arm.yaml")
@@ -310,11 +303,11 @@ class TestRestoreValidation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "arm.yaml")
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("RIPMETHOD: [\n")
+                handle.write("MKV_LANG: [\n")
             with self.assertRaises(BackupError):
                 maintenance._validate_yaml_member(path, "arm.yaml")
             with open(path, "w", encoding="utf-8") as handle:
-                handle.write("BASH_SCRIPT: '/tmp/x; reboot'\n")
+                handle.write("ABCDE_CONFIG_FILE: '/etc/passwd'\n")
             with self.assertRaises(BackupError):
                 maintenance._validate_arm_yaml(path)
 

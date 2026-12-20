@@ -172,21 +172,21 @@ class TestChooseMainFeature(unittest.TestCase):
 
 class TestSelectionDefaults(unittest.TestCase):
     def test_fills_missing_keys_only(self):
-        config = {"MKV_LANG": "ger", "RIPMETHOD": "mkv"}
+        config = {"MKV_LANG": "ger", "MAKEMKV_PERMA_KEY": "mkv"}
         apply_selection_defaults(config)
         self.assertEqual(config["MKV_LANG"], "ger")
         self.assertEqual(config["MKV_AUDIO"], "best")
-        self.assertEqual(config["RIPMETHOD"], "mkv")
+        self.assertEqual(config["MAKEMKV_PERMA_KEY"], "mkv")
 
     def test_places_new_keys_before_mkv_args(self):
         config = {
-            "RIPMETHOD": "mkv",
+            "MAKEMKV_PERMA_KEY": "mkv",
             "MKV_ARGS": "",
             "DELRAWFILES": True,
         }
         apply_selection_defaults(config)
         keys = list(config)
-        self.assertEqual(keys[:1], ["RIPMETHOD"])
+        self.assertEqual(keys[:1], ["MAKEMKV_PERMA_KEY"])
         self.assertEqual(keys[1:7], list(SELECTION_DEFAULTS))
         self.assertEqual(keys[7], "MKV_ARGS")
         self.assertEqual(keys[-1], "DELRAWFILES")
