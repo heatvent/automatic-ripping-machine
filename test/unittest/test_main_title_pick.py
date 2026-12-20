@@ -244,6 +244,25 @@ class TestSelectMainTitle(unittest.TestCase):
         mock_wait.assert_not_called()
 
     @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 600})
+    @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 600})
+    def test_manual_mode_always_asks(self):
+        job = self._job(_inception())
+        with patch.object(makemkv, "wait_for_main_title_choice", return_value=["x"]) as mock_wait:
+            self.assertEqual(makemkv.select_main_title(job, always_ask=True), ["x"])
+        args = mock_wait.call_args.args
+        self.assertEqual(args[2].track_number, "1")
+        self.assertIn("1", [t.track_number for t in args[1]])
+        self.assertEqual(args[5], makemkv.MANUAL_PICK_SECONDS)
+
+    @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 0})
+    def test_manual_mode_asks_without_imdb(self):
+        job = self._job(_inception(), imdb_id=None, runtime=None)
+        with patch.object(makemkv, "wait_for_main_title_choice", return_value=["x"]) as mock_wait:
+            self.assertEqual(makemkv.select_main_title(job, always_ask=True), ["x"])
+        self.assertEqual(mock_wait.call_args.args[5], makemkv.MANUAL_PICK_SECONDS)
+        self.assertEqual(len(mock_wait.call_args.args[1]), 1)
+
+    @patch.dict("arm.config.config.arm_config", {"MAIN_TITLE_PICK": "runtime", "MAIN_TITLE_ASK_SECONDS": 600})
     def test_asks_when_no_title_matches_runtime(self):
         job = self._job(_inception(), runtime=120)
         with patch.object(makemkv, "wait_for_main_title_choice", return_value=["x"]) as mock_wait:

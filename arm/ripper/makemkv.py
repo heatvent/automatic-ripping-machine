@@ -698,7 +698,8 @@ def makemkv_mkv(job, rawpath):
         return
     # route to ripping functions.
     if job.config.MAINFEATURE:
-        selected = select_main_title(job)
+        # A Manual drive always asks (with the suggested title ready); Auto asks only when unsure.
+        selected = select_main_title(job, always_ask=(mode == "manual"))
         if not selected:
             raise utils.RipperException("Main Feature Only is on, but MakeMKV found no titles")
         if len(selected) == 1:
@@ -1297,17 +1298,26 @@ def job_detail_url(job):
     return f"{base}/jobdetail?job_id={job.job_id}"
 
 
-def select_main_title(job):
+MANUAL_PICK_SECONDS = 30 * 60
+
+
+def select_main_title(job, always_ask=False):
     """Main Feature pick for MKV rips. Returns the title(s) to rip.
 
     Movies: closest to the OMDb/TMDb runtime (MAIN_TITLE_PICK runtime), the
     longest title (longest) or most chapters (chapters). When movie-length
     titles differ by more than 4 minutes, ask on Home for up to
     MAIN_TITLE_ASK_SECONDS. Anything else keeps the old chapters heuristic.
+
+    ``always_ask`` (a drive in Manual mode): always show Pick Title with the
+    suggested title, for up to MANUAL_PICK_SECONDS (or the ask setting if it
+    is longer), then rip the suggested title.
     """
     tracks = list(job.tracks) if job.tracks is not None else []
     if not tracks:
         return []
+    if always_ask:
+        return _manual_main_title(job, tracks)
     mode = main_title_pick_mode(cfg.arm_config.get("MAIN_TITLE_PICK"))
     if not _uses_runtime_pick(job) or (mode == "runtime" and not getattr(job, "imdb_id", None)):
         track = choose_main_feature_track(tracks)
@@ -1339,6 +1349,29 @@ def select_main_title(job):
     return [track]
 
 
+def _manual_main_title(job, tracks):
+    """Manual drive: ask every time, the usual pick ready as the suggestion."""
+    ask_seconds = max(MANUAL_PICK_SECONDS,
+                      main_title_ask_seconds(cfg.arm_config.get("MAIN_TITLE_ASK_SECONDS")))
+    minlength = _job_minlength(job)
+    maxlength = getattr(job.config, "MAXLENGTH", None)
+    runtime = None
+    if _uses_runtime_pick(job) and getattr(job, "imdb_id", None):
+        mode = main_title_pick_mode(cfg.arm_config.get("MAIN_TITLE_PICK"))
+        runtime = official_runtime_for_job(job)
+        track, reason = pick_main_title(tracks, runtime, mode, minlength, maxlength)
+        candidates = version_candidates(tracks, runtime, minlength, maxlength)
+    else:
+        track = choose_main_feature_track(tracks)
+        reason = "most chapters"
+        candidates = []
+    if track not in candidates:
+        candidates = [track] + list(candidates)
+    logging.info(f"Main title: Manual mode; asking which title to rip (suggested title "
+                 f"{track.track_number}, {format_hms(track.length)}: {reason})")
+    return wait_for_main_title_choice(job, candidates, track, reason, runtime, ask_seconds)
+
+
 def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait_seconds):
     """Pause on Home (same picker as playlist clones) until the user picks a version."""
     from arm.models.track import Track
@@ -1355,8 +1388,8 @@ def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait
     body = format_version_choice(candidates, suggested, runtime, wait_seconds, job_detail_url(job))
     notify(job, "Pick a Title", f"{utils.notify_name(job)}\n{body}")
     logging.info(
-        f"Main title: {len(candidates)} versions differ by more than 4 minutes; waiting up to "
-        f"{wait_seconds}s for a pick (suggested title {suggested.track_number}: {reason})"
+        f"Main title: waiting up to {wait_seconds}s for a pick among {len(candidates)} title(s) "
+        f"(suggested title {suggested.track_number}: {reason})"
     )
     set_pick_deadline(job, wait_seconds)
     try:
