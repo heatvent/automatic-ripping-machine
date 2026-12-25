@@ -1,5 +1,7 @@
 # Changelog
 
+## heatvent-2x 2.24.5 (2026-12-24)
+ - Music CDs get their album cover again: ARM hands the cover it found to abcde, which puts it in the files and next to them.
 
 ## Current pre-release v2.5.0
   - Only one large item for this version.

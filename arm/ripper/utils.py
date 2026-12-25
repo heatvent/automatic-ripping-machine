@@ -8,6 +8,7 @@ import tempfile
 import time
 import datetime
 import random
+import re
 import shlex
 from logging import Logger
 from pathlib import Path, PurePath
@@ -15,6 +16,7 @@ from math import ceil
 
 import bcrypt
 import psutil
+import requests
 
 from netifaces import interfaces, ifaddresses, AF_INET
 
@@ -1052,6 +1054,55 @@ def build_abcde_cddb(job, freedb_id, track_count=None, identity=None):
     return "\n".join(lines) + "\n"
 
 
+def fetch_album_cover(url, dest, max_bytes=10 * 1024 * 1024):
+    """Save the album cover ARM found (job.poster_url) to dest. True when it is a real image."""
+    url = str(url or "").strip()
+    if not re.match(r"https?://", url):
+        return False
+    if url.startswith("http://coverartarchive.org/"):
+        url = "https://" + url[len("http://"):]
+    try:
+        with requests.get(url, timeout=30, stream=True) as response:
+            response.raise_for_status()
+            data = bytearray()
+            for chunk in response.iter_content(65536):
+                data += chunk
+                if len(data) > max_bytes:
+                    raise ValueError("cover is too large")
+        if not data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+            raise ValueError("not a JPEG or PNG image")
+        with open(dest, "wb") as handle:
+            handle.write(data)
+    except (requests.RequestException, OSError, ValueError) as error:
+        logging.warning("Could not download the album cover: %s", error)
+        return False
+    return True
+
+
+def abcde_cover_command(job, work):
+    """Stand-in for glyrc that gives abcde the cover ARM already found, or None.
+
+    With ARM's local CDDB file abcde has no MusicBrainz ID, so it skips the
+    Cover Art Archive and asks glyrc, whose sources no longer answer.
+    """
+    cover = os.path.join(work, "arm-cover")
+    if not fetch_album_cover(getattr(job, "poster_url", None), cover):
+        return None
+    command = os.path.join(work, "arm-glyrc")
+    with open(command, "w", encoding="utf-8") as handle:
+        handle.write(
+            "#!/bin/sh\n"
+            "previous=\n"
+            'for argument in "$@"; do\n'
+            f'  [ "$previous" = --write ] && exec cp {shlex.quote(cover)} "$argument"\n'
+            '  previous="$argument"\n'
+            "done\n"
+            'exec glyrc "$@"\n'
+        )
+    os.chmod(command, 0o700)
+    return command
+
+
 def prepare_abcde_names(job, abcfile, disc_ids=None):
     """Point abcde at ARM's album names so a busy MusicBrainz lookup cannot rename the rip.
 
@@ -1081,12 +1132,15 @@ def prepare_abcde_names(job, abcfile, disc_ids=None):
     for disc_id in dict.fromkeys(disc_ids):
         with open(os.path.join(work, disc_id), "w", encoding="utf-8") as handle:
             handle.write(build_abcde_cddb(job, disc_id, track_count, identity=identity))
+    cover_command = abcde_cover_command(job, work)
     conf_path = os.path.join(work, "abcde.conf")
     with open(conf_path, "w", encoding="utf-8") as handle:
         if abcfile and os.path.isfile(abcfile):
             handle.write(f". {shlex.quote(abcfile)}\n")
         handle.write("CDDBUSELOCAL=y\nCDDBLOCALRECURSIVE=y\n")
         handle.write(f"CDDBLOCALDIR={shlex.quote(work)}\n")
+        if cover_command:
+            handle.write(f"GLYRC={shlex.quote(cover_command)}\n")
     artist, album = identity
     logging.info("abcde will use ARM album names: %s / %s (disc id %s)", artist, album, ", ".join(disc_ids))
     return conf_path, work

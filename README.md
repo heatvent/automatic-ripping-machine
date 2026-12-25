@@ -5,7 +5,7 @@ This is a maintained fork of the [Automatic Ripping Machine](https://github.com/
 Upstream project and origin story: [b3n.org/automatic-ripping-machine](https://b3n.org/automatic-ripping-machine).
 
 **Branch:** `heatvent-2x`  
-**Version:** 2.24.4 (this fork versions independently of upstream)
+**Version:** 2.24.5 (this fork versions independently of upstream)
 
 This is not the Docker Hub `automaticrippingmachine/automatic-ripping-machine` image. Build from this repository.
 

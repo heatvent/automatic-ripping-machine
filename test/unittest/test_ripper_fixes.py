@@ -110,6 +110,54 @@ class TestMusicIdentity(unittest.TestCase):
             import shutil
             shutil.rmtree(work, ignore_errors=True)
 
+    def _cover_response(self, body):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [body]
+        return response
+
+    @patch("discid.read")
+    @patch("arm.ripper.utils.requests.get")
+    def test_prepare_hands_arm_cover_to_abcde(self, mock_get, mock_read):
+        import shutil
+        import subprocess
+        mock_read.return_value = SimpleNamespace(last_track_num=2)
+        image = b"\xff\xd8\xff" + b"x" * 2000
+        mock_get.return_value = self._cover_response(image)
+        job = _music_job(poster_url="http://coverartarchive.org/release/abc/1-500.jpg")
+        conf, work = utils.prepare_abcde_names(job, None, disc_ids=["a00a3c0a"])
+        try:
+            self.assertTrue(mock_get.call_args[0][0].startswith("https://coverartarchive.org/"))
+            command = os.path.join(work, "arm-glyrc")
+            with open(conf, encoding="utf-8") as handle:
+                self.assertIn(f"GLYRC={command}", handle.read())
+            target = os.path.join(work, "cover.jpg")
+            subprocess.run([command, "cover", "--artist", "A B", "--album", "C", "--write", target], check=True)
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), image)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    @patch("discid.read")
+    @patch("arm.ripper.utils.requests.get")
+    def test_bad_or_missing_cover_never_stops_the_rip(self, mock_get, mock_read):
+        import shutil
+        mock_read.return_value = SimpleNamespace(last_track_num=2)
+        failures = [
+            (None, None),
+            ("file:///etc/passwd", None),
+            ("https://coverartarchive.org/x", self._cover_response(b"<html>")),
+            ("https://coverartarchive.org/x", utils.requests.ConnectionError("down")),
+        ]
+        for url, result in failures:
+            mock_get.side_effect = [result]
+            conf, work = utils.prepare_abcde_names(_music_job(poster_url=url), None, disc_ids=["a00a3c0a"])
+            try:
+                with open(conf, encoding="utf-8") as handle:
+                    self.assertNotIn("GLYRC", handle.read())
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+
     def test_cddb_titles_are_sanitized(self):
         job = _music_job(tracks=[
             SimpleNamespace(track_number="1", filename="Song / Other\nLine"),
