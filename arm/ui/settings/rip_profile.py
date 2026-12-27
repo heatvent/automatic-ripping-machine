@@ -41,6 +41,7 @@ SUBTITLE_FLAGS["all"] = (True, True)
 
 LANG_RE = re.compile(r"^[a-z]{3}$")
 
+
 def language_choices():
     """[(code, name)] for the language dropdown."""
     return list(ENUM_SETTING_CHOICES.get("MKV_LANG", (("eng", "English"),)))

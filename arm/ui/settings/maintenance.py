@@ -193,7 +193,7 @@ def validate_backup_members(extracted):
         _validate_db_member(extracted[MEMBER_DB])
 
 
-def restore_backup_zip(zip_source, extracted_dir):
+def restore_backup_zip(zip_source, extracted_dir):  # noqa: C901
     """Replace config files and the database from a backup zip.
 
     Every member is validated first. Current files are copied aside and put

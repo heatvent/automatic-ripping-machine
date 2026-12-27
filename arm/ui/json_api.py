@@ -137,7 +137,7 @@ def select_playlist(job_id, track=""):
     return json_return
 
 
-def get_x_jobs(job_status):
+def get_x_jobs(job_status):  # noqa: C901
     """
     function for getting all Failed/Successful jobs \n
     or\n

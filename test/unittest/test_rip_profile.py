@@ -162,6 +162,7 @@ class TestUpdatesFromForm(unittest.TestCase):
         updates, errors = self.updates({})
         self.assertEqual((updates, errors), ({}, {}))
 
+
 class TestRipProfileRoute(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()

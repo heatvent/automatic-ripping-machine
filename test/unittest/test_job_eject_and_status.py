@@ -214,6 +214,7 @@ class TestAlbumPickWait(unittest.TestCase):
             wait_for_album_pick(job)
         updater.assert_not_called()
 
+
 class TestClassifyDiscFromUdev(unittest.TestCase):
     def test_data_cdr_with_iso_is_data_not_music(self):
         disc_type, label = classify_disc_from_udev({

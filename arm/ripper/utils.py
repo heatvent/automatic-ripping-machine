@@ -1500,7 +1500,7 @@ def clean_old_jobs():
         fail_dead_job(job, "ARM process ended unexpectedly (abandoned job)")
 
 
-def finalize_job(job, status, errors=None, eject=True):
+def finalize_job(job, status, errors=None, eject=True):  # noqa: C901
     """Give ``job`` its final status, stop time and length, and release its drive.
 
     Each part is retried on its own and failures are logged instead of

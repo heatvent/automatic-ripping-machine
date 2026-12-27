@@ -6,7 +6,6 @@ from wtforms import StringField, SubmitField, SelectField, \
 from wtforms.validators import DataRequired, Optional
 
 
-
 class TitleSearchForm(FlaskForm):
     """Main title search form used on pages\n
       - /titlesearch

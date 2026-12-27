@@ -1143,7 +1143,7 @@ def clear_pick_deadline(job):
 
 def wait_for_playlist_choice(job, similar_tracks):
     """Pause for a Home/job-detail pick; fall back to the suggested title."""
-    from arm.models.track import Track
+    from arm.models.track import Track  # noqa: F401
 
     suggested = choose_main_feature_track(similar_tracks)
     similar_ids = {getattr(track, "track_id", None) for track in similar_tracks}
@@ -1321,7 +1321,7 @@ def _manual_main_title(job, tracks):
 
 def wait_for_main_title_choice(job, candidates, suggested, reason, runtime, wait_seconds):
     """Pause on Home (same picker as playlist clones) until the user picks a version."""
-    from arm.models.track import Track
+    from arm.models.track import Track  # noqa: F401
 
     candidate_ids = {getattr(track, "track_id", None) for track in candidates}
     for track in list(job.tracks or []):

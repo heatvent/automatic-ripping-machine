@@ -156,8 +156,8 @@ class TestJoblistPayload(unittest.TestCase):
         from arm.ui import json_api
         self.assertEqual(json_api.job_title_text(SimpleNamespace(title_manual=None, title="Up", label="", year="2009")),
                          "Up (2009)")
-        self.assertEqual(json_api.job_title_text(SimpleNamespace(title_manual="Fixed", title="x", label="", year="0000")),
-                         "Fixed")
+        fixed = SimpleNamespace(title_manual="Fixed", title="x", label="", year="0000")
+        self.assertEqual(json_api.job_title_text(fixed), "Fixed")
         self.assertEqual(json_api.job_title_text(SimpleNamespace(title_manual=None, title=None, label=None, year=None)),
                          "Unknown Title")
 

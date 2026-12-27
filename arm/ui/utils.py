@@ -603,7 +603,8 @@ def atomic_write_text(path, content):
 def write_arm_yaml(content, path=None):
     """Validate and atomically write arm.yaml (keeps arm.yaml.bak)."""
     target = path or cfg.arm_config_path
-    return security.safe_write_yaml(target, content, required_keys=[key for key in cfg.arm_config.keys() if security.yaml_key_ok(key)])
+    required_keys = [key for key in cfg.arm_config.keys() if security.yaml_key_ok(key)]
+    return security.safe_write_yaml(target, content, required_keys=required_keys)
 
 
 def write_apprise_yaml(content, path=None):

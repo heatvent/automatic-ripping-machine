@@ -393,6 +393,7 @@ class TestQuoting(unittest.TestCase):
     def test_lsdvd_failure_is_blank(self, _run):
         self.assertEqual(lsdvd_disc_title("/dev/sr0"), "")
 
+
 class TestFilenames(unittest.TestCase):
     def test_trailing_dots_and_spaces(self):
         self.assertEqual(clean_for_filename("Movie."), "Movie")
